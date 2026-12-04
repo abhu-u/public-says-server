@@ -1,0 +1,90 @@
+import mongoose from 'mongoose';
+
+const userSchema = new mongoose.Schema(
+  {
+    name: {
+      type: String,
+      trim: true,
+      default: 'Public Says Reader',
+      maxlength: 100,
+    },
+    phone: {
+      type: String,
+      trim: true,
+      sparse: true,
+      unique: true,
+    },
+    email: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      sparse: true,
+      unique: true,
+    },
+    authProvider: {
+      type: String,
+      enum: ['phone_otp', 'google', 'facebook', 'x'],
+      default: 'phone_otp',
+    },
+    isVerified: {
+      type: Boolean,
+      default: true,
+    },
+    ageGroup: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    gender: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    location: {
+      type: String,
+      trim: true,
+      default: '',
+      index: true,
+    },
+    consentGiven: {
+      type: Boolean,
+      default: false,
+    },
+    followedCategories: {
+      type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Category' }],
+      default: [],
+    },
+    followedTags: {
+      type: [String],
+      default: [],
+    },
+    notificationPrefs: {
+      push: { type: Boolean, default: true },
+      email: { type: Boolean, default: true },
+      frequency: {
+        type: String,
+        enum: ['instant', 'daily', 'weekly'],
+        default: 'daily',
+      },
+      newPolls: { type: Boolean, default: true },
+      trending: { type: Boolean, default: true },
+      recheckin: { type: Boolean, default: true },
+    },
+    streakCount: {
+      type: Number,
+      default: 0,
+    },
+    lastVotedAt: {
+      type: Date,
+      default: null,
+    },
+    badges: {
+      type: [String],
+      default: [],
+    },
+  },
+  { timestamps: true }
+);
+
+export default mongoose.model('User', userSchema);
+

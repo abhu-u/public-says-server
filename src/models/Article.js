@@ -1,0 +1,70 @@
+import mongoose from 'mongoose';
+
+const articleSchema = new mongoose.Schema(
+  {
+    title: {
+      type: String,
+      required: [true, 'Article title is required'],
+      trim: true,
+      maxlength: 200,
+    },
+    slug: {
+      type: String,
+      required: true,
+      unique: true,
+      trim: true,
+      lowercase: true,
+    },
+    excerpt: {
+      type: String,
+      trim: true,
+      default: '',
+      maxlength: 500,
+    },
+    content: {
+      type: String,
+      default: '',
+    },
+    featuredImage: {
+      type: String,
+      default: '',
+    },
+    categoryId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Category',
+      required: [true, 'Category is required'],
+      index: true,
+    },
+    tags: {
+      type: [String],
+      default: [],
+      index: true,
+    },
+    status: {
+      type: String,
+      enum: ['Published', 'Draft', 'Scheduled'],
+      default: 'Draft',
+      index: true,
+    },
+    scheduledAt: {
+      type: Date,
+      default: null,
+    },
+    // Enforces 1 poll per article while allowing 1 poll to be linked to many articles
+    pollId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Poll',
+      default: null,
+      index: true,
+    },
+    views: {
+      type: Number,
+      default: 0,
+      index: true,
+    },
+  },
+  { timestamps: true }
+);
+
+export default mongoose.model('Article', articleSchema);
+
