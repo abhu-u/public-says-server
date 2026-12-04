@@ -12,7 +12,8 @@ router.get('/', async (req, res, next) => {
     if (status) filter.status = status;
     if (placement) filter.placement = placement;
     if (search && search.trim()) {
-      const regex = new RegExp(search.trim(), 'i');
+      const escaped = search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(escaped, 'i');
       filter.$or = [{ sponsorName: regex }, { tagline: regex }, { notes: regex }];
     }
 

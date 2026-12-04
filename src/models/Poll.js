@@ -35,8 +35,15 @@ const pollSchema = new mongoose.Schema(
     },
     votingSettings: {
       showResultsImmediately: { type: Boolean, default: true },
+      resultsVisibility: {
+        type: String,
+        enum: ['immediate', 'after_close', 'scheduled', 'never'],
+        default: 'immediate',
+      },
+      resultsVisibleAt: { type: Date, default: null },
       allowEditVote: { type: Boolean, default: false },
       closesAt: { type: Date, default: null },
+      chartsDisabled: { type: Boolean, default: false },
       // null / 0 → show charts immediately; N → hide until N votes reached
       minVotesToShowCharts: { type: Number, default: null, min: 0 },
     },
@@ -49,7 +56,13 @@ const pollSchema = new mongoose.Schema(
       },
       revealAt: { type: Date, default: null },
     },
-    // Optional link to an Event
+    // Optional link to Events (multi-event support; eventId kept synced as primary for compatibility)
+    eventIds: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Event',
+      },
+    ],
     eventId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Event',

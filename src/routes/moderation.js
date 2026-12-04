@@ -144,7 +144,12 @@ router.get('/comments', async (req, res, next) => {
     }
     if (search && search.trim()) {
       const regex = new RegExp(escapeRegex(search.trim()), 'i');
-      filter.$or = [{ content: regex }, { authorName: regex }, { matchedWords: regex }];
+      const matchingArticles = await Article.find({ title: regex }).select('_id').lean();
+      const orClauses = [{ content: regex }, { authorName: regex }, { matchedWords: regex }];
+      if (matchingArticles.length > 0) {
+        orClauses.push({ articleId: { $in: matchingArticles.map((a) => a._id) } });
+      }
+      filter.$or = orClauses;
     }
 
     const pagination = parsePagination(req.query);
@@ -164,7 +169,7 @@ router.get('/comments', async (req, res, next) => {
 });
 
 // GET /api/moderation/articles/:articleId/comments - List active comments for an article
-router.get('/articles/:articleId/comments', async (req, res, next) => {
+router.get('/articles/:articleId/comments', optionalAuth, async (req, res, next) => {
   try {
     const [article, comments] = await Promise.all([
       Article.findById(req.params.articleId).select('_id pollId').lean(),
@@ -201,11 +206,15 @@ router.get('/articles/:articleId/comments', async (req, res, next) => {
           currentVotedOptionText = optionTextMap.get(String(curVote.optionId)) || null;
         }
       }
+      const isOwnComment = Boolean(
+        req.user?._id && c.userId && String(c.userId) === String(req.user._id)
+      );
       const { userId: _uid, ...rest } = c;
       return {
         ...rest,
         authorName: c.isAnonymous ? 'Anonymous' : c.authorName,
         currentVotedOptionText,
+        isOwnComment,
       };
     });
 
@@ -266,6 +275,7 @@ router.post('/articles/:articleId/comments', requireAuth, async (req, res, next)
     const out = comment.toObject();
     delete out.userId;
     if (out.isAnonymous) out.authorName = 'Anonymous';
+    out.isOwnComment = true;
 
     res.status(201).json({
       filtered: isFiltered,
@@ -285,6 +295,12 @@ router.post('/report', optionalAuth, async (req, res, next) => {
     }
     if (!reason || !String(reason).trim()) {
       return res.status(400).json({ error: 'Please provide a reason for reporting' });
+    }
+    if (targetType === 'comment' && req.user?._id) {
+      const targetComment = await Comment.findById(targetId).select('userId').lean();
+      if (targetComment?.userId && String(targetComment.userId) === String(req.user._id)) {
+        return res.status(400).json({ error: 'You cannot report your own comment' });
+      }
     }
     const report = await AbuseReport.create({
       targetType,

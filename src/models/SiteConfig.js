@@ -45,6 +45,11 @@ const siteConfigSchema = new mongoose.Schema(
       type: [categoryHighlightSchema],
       default: [],
     },
+    highlightedEventId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Event',
+      default: null,
+    },
   },
   { timestamps: true }
 );

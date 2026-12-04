@@ -7,10 +7,54 @@ import VoteEvent from '../models/VoteEvent.js';
 import Event from '../models/Event.js';
 import { parsePagination, paginatedResponse } from '../utils/paginate.js';
 import { optionalAuth, requireAuth } from '../utils/auth.js';
+import {
+  computeChartsVisible,
+  computeResultsVisible,
+  getResultsVisibilityMode,
+} from '../utils/pollVisibility.js';
 
 const router = express.Router();
 
 // Normalize options and resolve correctOptionId from either correctOptionId or correctOptionIndex
+function extractPollLinkedEvents(poll) {
+  const seen = new Set();
+  const out = [];
+  const rawList = [
+    ...(Array.isArray(poll.eventIds) ? poll.eventIds : []),
+    ...(poll.eventId ? [poll.eventId] : []),
+  ];
+  for (const ev of rawList) {
+    if (!ev || typeof ev !== 'object' || !ev._id) continue;
+    const idStr = String(ev._id);
+    if (seen.has(idStr)) continue;
+    seen.add(idStr);
+    out.push(ev);
+  }
+  return out;
+}
+
+async function syncPollEvents(pollId, newEventIds = []) {
+  const newIdStrs = newEventIds.map((id) => String(id));
+  await Promise.all([
+    Event.updateMany(
+      { pollIds: pollId, _id: { $nin: newEventIds } },
+      { $pull: { pollIds: pollId } }
+    ),
+    Event.updateMany(
+      { pollId, _id: { $nin: newEventIds } },
+      { $set: { pollId: null } }
+    ),
+    ...(newIdStrs.length > 0
+      ? [
+          Event.updateMany(
+            { _id: { $in: newEventIds } },
+            { $addToSet: { pollIds: pollId } }
+          ),
+        ]
+      : []),
+  ]);
+}
+
 function buildPollPayload(body) {
   const {
     question,
@@ -19,6 +63,7 @@ function buildPollPayload(body) {
     votingSettings = {},
     correctAnswerConfig = {},
     eventId = null,
+    eventIds = [],
   } = body;
 
   const cleanOptions = options
@@ -50,18 +95,42 @@ function buildPollPayload(body) {
     }
   }
 
+  const resultsVisibility =
+    votingSettings.resultsVisibility ||
+    (votingSettings.showResultsImmediately === false ? 'after_close' : 'immediate');
+  const resultsVisibleAt =
+    resultsVisibility === 'scheduled' && votingSettings.resultsVisibleAt
+      ? new Date(votingSettings.resultsVisibleAt)
+      : null;
+
+  const rawEventIds = [
+    ...(Array.isArray(eventIds) ? eventIds : []),
+    ...(eventId ? [eventId] : []),
+  ];
+  const seenEventIds = new Set();
+  const cleanEventIds = [];
+  for (const eid of rawEventIds) {
+    const val = typeof eid === 'object' && eid?._id ? eid._id : eid;
+    if (!val || !mongoose.isValidObjectId(val)) continue;
+    const str = String(val);
+    if (seenEventIds.has(str)) continue;
+    seenEventIds.add(str);
+    cleanEventIds.push(new mongoose.Types.ObjectId(str));
+  }
+
   return {
     question: String(question || '').trim(),
     options: cleanOptions,
     status,
     votingSettings: {
-      showResultsImmediately:
-        votingSettings.showResultsImmediately !== undefined
-          ? Boolean(votingSettings.showResultsImmediately)
-          : true,
+      showResultsImmediately: resultsVisibility === 'immediate',
+      resultsVisibility,
+      resultsVisibleAt,
       allowEditVote: Boolean(votingSettings.allowEditVote),
       closesAt: votingSettings.closesAt ? new Date(votingSettings.closesAt) : null,
+      chartsDisabled: Boolean(votingSettings.chartsDisabled),
       minVotesToShowCharts:
+        !votingSettings.chartsDisabled &&
         votingSettings.minVotesToShowCharts !== undefined &&
         votingSettings.minVotesToShowCharts !== null &&
         votingSettings.minVotesToShowCharts !== ''
@@ -76,24 +145,33 @@ function buildPollPayload(body) {
           ? new Date(correctAnswerConfig.revealAt)
           : null,
     },
-    eventId: eventId && mongoose.isValidObjectId(eventId) ? eventId : null,
+    eventIds: cleanEventIds,
+    eventId: cleanEventIds[0] || null,
   };
 }
 
-/**
- * Compute whether chart data (vote counts/percentages) should be visible.
- *
- * Rules:
- *  - minVotesToShowCharts is null/undefined/0  → always visible
- *  - minVotesToShowCharts is N > 0            → visible only when totalVotes >= N
- *
- * The `isAdmin` flag bypasses the threshold so the admin panel always sees full data.
- */
-function computeChartsVisible(poll, totalVotes, isAdmin = false) {
-  if (isAdmin) return true;
-  const min = poll.votingSettings?.minVotesToShowCharts;
-  if (min === null || min === undefined || min === 0) return true;
-  return totalVotes >= min;
+function validatePollPayload(payload) {
+  if (!payload.question) return 'Poll question is required';
+  if (payload.options.length < 2) return 'At least 2 non-empty options are required';
+  if (
+    payload.votingSettings.resultsVisibility === 'scheduled' &&
+    !payload.votingSettings.resultsVisibleAt
+  ) {
+    return 'Please set a date and time for scheduled results visibility';
+  }
+  if (
+    payload.correctAnswerConfig.revealMode !== 'none' &&
+    !payload.correctAnswerConfig.correctOptionId
+  ) {
+    return 'Please select which option is the correct answer';
+  }
+  if (
+    payload.correctAnswerConfig.revealMode === 'scheduled' &&
+    !payload.correctAnswerConfig.revealAt
+  ) {
+    return 'Please set a reveal date and time for scheduled correct answer';
+  }
+  return null;
 }
 
 /**
@@ -114,15 +192,39 @@ router.get('/', async (req, res, next) => {
     if (status) filter.status = status;
     if (revealMode) filter['correctAnswerConfig.revealMode'] = revealMode;
     if (search && search.trim()) {
-      const regex = new RegExp(search.trim(), 'i');
-      filter.$or = [{ question: regex }, { 'options.text': regex }];
+      const escaped = search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(escaped, 'i');
+      const [matchingArticles, matchingEvents] = await Promise.all([
+        Article.find({ title: regex }).select('pollId').lean(),
+        Event.find({ $or: [{ name: regex }, { customTitle: regex }] })
+          .select('_id pollIds pollId')
+          .lean(),
+      ]);
+      const orClauses = [{ question: regex }, { 'options.text': regex }];
+      const artPollIds = matchingArticles.map((a) => a.pollId).filter(Boolean);
+      const evPollIds = [];
+      const evIds = [];
+      for (const ev of matchingEvents) {
+        evIds.push(ev._id);
+        if (Array.isArray(ev.pollIds)) evPollIds.push(...ev.pollIds);
+        if (ev.pollId) evPollIds.push(ev.pollId);
+      }
+      const combinedPollIds = [...artPollIds, ...evPollIds].filter(Boolean);
+      if (combinedPollIds.length > 0) {
+        orClauses.push({ _id: { $in: combinedPollIds } });
+      }
+      if (evIds.length > 0) {
+        orClauses.push({ eventIds: { $in: evIds } }, { eventId: { $in: evIds } });
+      }
+      filter.$or = orClauses;
     }
 
     const pagination = parsePagination(req.query);
     const total = await Poll.countDocuments(filter);
 
     let query = Poll.find(filter)
-      .populate('eventId', 'name eventDate categoryIds')
+      .populate('eventIds', 'name slug eventDate categoryIds')
+      .populate('eventId', 'name slug eventDate categoryIds')
       .sort({ createdAt: -1 });
 
     if (pagination) {
@@ -155,12 +257,14 @@ router.get('/', async (req, res, next) => {
       const totalVotes = votesByPoll.get(String(poll._id)) || 0;
       // Admin list route — always pass isAdmin=true so full data is visible
       const chartsVisible = computeChartsVisible(poll, totalVotes, true);
+      const linkedEvents = extractPollLinkedEvents(poll);
       return {
         ...poll,
         linkedArticles: articlesByPoll.get(String(poll._id)) || [],
         totalVotes,
         chartsVisible,
-        linkedEvent: poll.eventId || null,
+        linkedEvents,
+        linkedEvent: linkedEvents[0] || null,
       };
     });
 
@@ -197,6 +301,7 @@ async function buildSinglePollResponse(poll, { isAdmin = false, user = null, vot
   }));
 
   const totalVotes = optionVotes.reduce((sum, v) => sum + v.count, 0);
+  const resultsVisible = computeResultsVisible(poll, isAdmin);
   const chartsVisible = computeChartsVisible(poll, totalVotes, isAdmin);
   const optionsOut = sanitiseOptions(optionsWithCounts, chartsVisible);
 
@@ -237,13 +342,18 @@ async function buildSinglePollResponse(poll, { isAdmin = false, user = null, vot
         correctOptionId: null,
       };
 
+  const linkedEvents = extractPollLinkedEvents(poll);
+
   return {
     ...poll,
     options: optionsOut,
     correctAnswerConfig,
     linkedArticles,
-    linkedEvent: poll.eventId || null,
+    linkedEvents,
+    linkedEvent: linkedEvents[0] || null,
     totalVotes: chartsVisible ? totalVotes : null,
+    resultsVisible,
+    resultsHidden: !resultsVisible,
     chartsVisible,
     chartsHidden: !chartsVisible,
     userVoteOptionId: userVote ? String(userVote.optionId) : null,
@@ -253,11 +363,316 @@ async function buildSinglePollResponse(poll, { isAdmin = false, user = null, vot
   };
 }
 
+// GET /api/polls/:id/analytics - Vote share trend, switch flow, new vs switchers & event markers
+router.get('/:id/analytics', optionalAuth, async (req, res, next) => {
+  try {
+    const poll = await Poll.findById(req.params.id).lean();
+    if (!poll) {
+      return res.status(404).json({ error: 'Poll not found' });
+    }
+
+    const isAdmin = req.query.admin === 'true';
+    const totalVotes = await Vote.countDocuments({ pollId: poll._id });
+    const resultsVisible = computeResultsVisible(poll, isAdmin);
+    const chartsVisible = computeChartsVisible(poll, totalVotes, isAdmin);
+
+    if (!isAdmin && (!resultsVisible || !chartsVisible)) {
+      return res.json({
+        hidden: true,
+        resultsVisible,
+        chartsVisible,
+        chartsDisabled: Boolean(poll.votingSettings?.chartsDisabled),
+        minVotesToShowCharts: poll.votingSettings?.minVotesToShowCharts || null,
+        resultsVisibility: getResultsVisibilityMode(poll),
+        resultsVisibleAt: poll.votingSettings?.resultsVisibleAt || null,
+        closesAt: poll.votingSettings?.closesAt || null,
+      });
+    }
+
+    const [voteEvents, rawVotes, linkedArticles] = await Promise.all([
+      VoteEvent.find({ pollId: poll._id }).sort({ createdAt: 1 }).lean(),
+      Vote.find({ pollId: poll._id }).sort({ createdAt: 1 }).lean(),
+      Article.find({ pollId: poll._id }).select('categoryId').lean(),
+    ]);
+
+    const categoryIds = [
+      ...new Set(linkedArticles.map((a) => a.categoryId).filter(Boolean).map(String)),
+    ];
+    const eventOrClauses = [{ pollIds: poll._id }, { pollId: poll._id }];
+    const directEventIds = [
+      ...(Array.isArray(poll.eventIds) ? poll.eventIds : []),
+      ...(poll.eventId ? [poll.eventId] : []),
+    ].filter(Boolean);
+    if (directEventIds.length > 0) eventOrClauses.push({ _id: { $in: directEventIds } });
+    if (categoryIds.length > 0) eventOrClauses.push({ categoryIds: { $in: categoryIds } });
+
+    const relatedEvents = await Event.find({ $or: eventOrClauses })
+      .select('name customTitle slug eventDate endDate description heroImage')
+      .sort({ eventDate: 1 })
+      .lean();
+
+    const toDateKey = (dt) => new Date(dt).toISOString().slice(0, 10);
+
+    const eventMarkers = relatedEvents.map((ev) => ({
+      _id: String(ev._id),
+      name: ev.name,
+      customTitle: ev.customTitle || '',
+      slug: ev.slug,
+      eventDate: ev.eventDate,
+      dateKey: toDateKey(ev.eventDate),
+      description: ev.description || '',
+      heroImage: ev.heroImage || '',
+      url: `/event/${ev.slug}`,
+    }));
+
+    const eventsByDate = new Map();
+    for (const ev of eventMarkers) {
+      if (!eventsByDate.has(ev.dateKey)) eventsByDate.set(ev.dateKey, []);
+      eventsByDate.get(ev.dateKey).push(ev);
+    }
+
+    const chronologicalEvents =
+      voteEvents.length > 0
+        ? voteEvents.map((ve) => ({
+            actorKey: String(ve.userId),
+            optionId: String(ve.optionId),
+            createdAt: ve.createdAt,
+          }))
+        : rawVotes.map((v) => ({
+            actorKey: v.userId ? String(v.userId) : String(v.voterKey || v._id),
+            optionId: String(v.optionId),
+            createdAt: v.createdAt || poll.createdAt,
+          }));
+
+    const optionMap = new Map(
+      (poll.options || []).map((o) => [String(o._id), { _id: String(o._id), text: o.text }])
+    );
+
+    const eventsGroupedByDay = new Map();
+    for (const item of chronologicalEvents) {
+      const k = toDateKey(item.createdAt);
+      if (!eventsGroupedByDay.has(k)) eventsGroupedByDay.set(k, []);
+      eventsGroupedByDay.get(k).push(item);
+    }
+
+    const allDateKeysSet = new Set(eventsGroupedByDay.keys());
+    if (chronologicalEvents.length > 0) {
+      const firstVoteKey = toDateKey(chronologicalEvents[0].createdAt);
+      const lastVoteKey = toDateKey(chronologicalEvents[chronologicalEvents.length - 1].createdAt);
+      for (const ev of eventMarkers) {
+        if (ev.dateKey >= firstVoteKey && ev.dateKey <= lastVoteKey) {
+          allDateKeysSet.add(ev.dateKey);
+        }
+      }
+      const startDt = new Date(`${firstVoteKey}T00:00:00.000Z`);
+      const endDt = new Date(`${lastVoteKey}T00:00:00.000Z`);
+      const spanDays = Math.round((endDt - startDt) / (1000 * 60 * 60 * 24));
+      if (spanDays > 0 && spanDays <= 45) {
+        for (let i = 0; i <= spanDays; i += 1) {
+          const d = new Date(startDt);
+          d.setUTCDate(startDt.getUTCDate() + i);
+          allDateKeysSet.add(d.toISOString().slice(0, 10));
+        }
+      }
+    }
+
+    const sortedDateKeys = [...allDateKeysSet].sort();
+
+    const firstPickByActor = new Map();
+    const currentActorOption = new Map();
+    const runningCounts = new Map((poll.options || []).map((o) => [String(o._id), 0]));
+    const switchPairCounts = new Map();
+    const switchInCounts = new Map((poll.options || []).map((o) => [String(o._id), 0]));
+    const switchOutCounts = new Map((poll.options || []).map((o) => [String(o._id), 0]));
+    const switcherActors = new Set();
+
+    let newVotersTotal = 0;
+    let totalSwitches = 0;
+
+    const timeline = sortedDateKeys.map((dateKey) => {
+      const dayItems = eventsGroupedByDay.get(dateKey) || [];
+      let newVoters = 0;
+      const daySwitchActors = new Set();
+
+      for (const ev of dayItems) {
+        if (!optionMap.has(ev.optionId)) continue;
+
+        if (!currentActorOption.has(ev.actorKey)) {
+          firstPickByActor.set(ev.actorKey, ev.optionId);
+          currentActorOption.set(ev.actorKey, ev.optionId);
+          runningCounts.set(ev.optionId, (runningCounts.get(ev.optionId) || 0) + 1);
+          newVoters += 1;
+          newVotersTotal += 1;
+        } else {
+          const prevOptId = currentActorOption.get(ev.actorKey);
+          if (prevOptId !== ev.optionId) {
+            runningCounts.set(prevOptId, Math.max(0, (runningCounts.get(prevOptId) || 0) - 1));
+            runningCounts.set(ev.optionId, (runningCounts.get(ev.optionId) || 0) + 1);
+            currentActorOption.set(ev.actorKey, ev.optionId);
+
+            const pairKey = `${prevOptId}__${ev.optionId}`;
+            switchPairCounts.set(pairKey, (switchPairCounts.get(pairKey) || 0) + 1);
+            switchOutCounts.set(prevOptId, (switchOutCounts.get(prevOptId) || 0) + 1);
+            switchInCounts.set(ev.optionId, (switchInCounts.get(ev.optionId) || 0) + 1);
+
+            switcherActors.add(ev.actorKey);
+            daySwitchActors.add(ev.actorKey);
+            totalSwitches += 1;
+          }
+        }
+      }
+
+      let dayTotal = 0;
+      for (const c of runningCounts.values()) dayTotal += c;
+
+      const shares = (poll.options || []).map((o) => {
+        const oid = String(o._id);
+        const count = runningCounts.get(oid) || 0;
+        const pct = dayTotal > 0 ? Math.round((count / dayTotal) * 100) : 0;
+        return {
+          optionId: oid,
+          text: o.text,
+          votes: count,
+          pct,
+        };
+      });
+
+      return {
+        date: dateKey,
+        totalVotes: dayTotal,
+        newVoters,
+        switchers: daySwitchActors.size,
+        shares,
+        events: eventsByDate.get(dateKey) || [],
+      };
+    });
+
+    const finalTotal = [...runningCounts.values()].reduce((s, c) => s + c, 0);
+    const optionsSummary = (poll.options || []).map((o) => {
+      const oid = String(o._id);
+      const count = runningCounts.get(oid) || 0;
+      const inCount = switchInCounts.get(oid) || 0;
+      const outCount = switchOutCounts.get(oid) || 0;
+      return {
+        _id: oid,
+        text: o.text,
+        currentVotes: count,
+        currentPct: finalTotal > 0 ? Math.round((count / finalTotal) * 100) : 0,
+        switchIn: inCount,
+        switchOut: outCount,
+        netSwitch: inCount - outCount,
+      };
+    });
+
+    const switchPairs = [...switchPairCounts.entries()]
+      .map(([pairKey, count]) => {
+        const [fromOptionId, toOptionId] = pairKey.split('__');
+        return {
+          fromOptionId,
+          fromText: optionMap.get(fromOptionId)?.text || 'Removed option',
+          toOptionId,
+          toText: optionMap.get(toOptionId)?.text || 'Removed option',
+          count,
+        };
+      })
+      .sort((a, b) => b.count - a.count);
+
+    // Determine if poll has a defined & revealed correct answer
+    const answerMode = poll.correctAnswerConfig?.revealMode || 'none';
+    const revealAt = poll.correctAnswerConfig?.revealAt
+      ? new Date(poll.correctAnswerConfig.revealAt)
+      : null;
+    const isClosed =
+      poll.status !== 'Active' ||
+      (poll.votingSettings?.closesAt && new Date() > new Date(poll.votingSettings.closesAt));
+    const userActorKey = req.user ? `user_${req.user._id}` : null;
+    const userActorAlt = req.user ? String(req.user._id) : null;
+    const userFinalOptId =
+      (userActorAlt && currentActorOption.get(userActorAlt)) ||
+      (userActorKey && currentActorOption.get(userActorKey)) ||
+      null;
+    const hasUserVoted = Boolean(userFinalOptId);
+    const isAnswerRevealed =
+      isAdmin ||
+      (answerMode === 'immediate' && (hasUserVoted || isClosed)) ||
+      (answerMode === 'scheduled' && revealAt && new Date() >= revealAt);
+
+    let answerInsight = null;
+    let answerPending = null;
+    const definedCorrectId = poll.correctAnswerConfig?.correctOptionId
+      ? String(poll.correctAnswerConfig.correctOptionId)
+      : null;
+
+    if (answerMode !== 'none' && definedCorrectId && optionMap.has(definedCorrectId)) {
+      if (isAnswerRevealed) {
+        const correctVotes = runningCounts.get(definedCorrectId) || 0;
+        const correctPct = finalTotal > 0 ? Math.round((correctVotes / finalTotal) * 100) : 0;
+        let firstPickCorrectCount = 0;
+        for (const optId of firstPickByActor.values()) {
+          if (optId === definedCorrectId) firstPickCorrectCount += 1;
+        }
+        const firstPickTotal = firstPickByActor.size;
+        const firstPickCorrectPct =
+          firstPickTotal > 0 ? Math.round((firstPickCorrectCount / firstPickTotal) * 100) : 0;
+        const switchedToCorrect = switchInCounts.get(definedCorrectId) || 0;
+        const switchedAwayFromCorrect = switchOutCounts.get(definedCorrectId) || 0;
+
+        answerInsight = {
+          correctOptionId: definedCorrectId,
+          correctOptionText: optionMap.get(definedCorrectId)?.text || '',
+          correctVotes,
+          incorrectVotes: Math.max(0, finalTotal - correctVotes),
+          totalVoters: finalTotal,
+          correctPct,
+          firstPickCorrectCount,
+          firstPickCorrectPct,
+          accuracyMomentumPct: correctPct - firstPickCorrectPct,
+          switchedToCorrect,
+          switchedAwayFromCorrect,
+          netSwitchToCorrect: switchedToCorrect - switchedAwayFromCorrect,
+          userPickedCorrect: userFinalOptId ? userFinalOptId === definedCorrectId : null,
+          userPickedOptionText: userFinalOptId
+            ? optionMap.get(userFinalOptId)?.text || null
+            : null,
+        };
+      } else {
+        answerPending = {
+          revealMode: answerMode,
+          revealAt: poll.correctAnswerConfig?.revealAt || null,
+        };
+      }
+    }
+
+    res.json({
+      hidden: false,
+      options: optionsSummary,
+      timeline,
+      switchFlow: {
+        totalSwitches,
+        uniqueSwitchers: switcherActors.size,
+        pairs: switchPairs,
+      },
+      crowdSummary: {
+        totalUniqueVoters: currentActorOption.size,
+        newVotersTotal,
+        switchersTotal: switcherActors.size,
+        totalSwitchActions: totalSwitches,
+      },
+      eventMarkers,
+      answerInsight,
+      answerPending,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // GET /api/polls/:id - Get single poll with linked articles & option vote breakdown
 router.get('/:id', optionalAuth, async (req, res, next) => {
   try {
     const poll = await Poll.findById(req.params.id)
-      .populate('eventId', 'name eventDate categoryIds')
+      .populate('eventIds', 'name slug eventDate categoryIds')
+      .populate('eventId', 'name slug eventDate categoryIds')
       .lean();
     if (!poll) {
       return res.status(404).json({ error: 'Poll not found' });
@@ -280,7 +695,8 @@ router.get('/:id', optionalAuth, async (req, res, next) => {
 router.post('/:id/vote', requireAuth, async (req, res, next) => {
   try {
     const poll = await Poll.findById(req.params.id)
-      .populate('eventId', 'name eventDate categoryIds')
+      .populate('eventIds', 'name slug eventDate categoryIds')
+      .populate('eventId', 'name slug eventDate categoryIds')
       .lean();
     if (!poll) {
       return res.status(404).json({ error: 'Poll not found' });
@@ -364,34 +780,26 @@ router.post('/:id/vote', requireAuth, async (req, res, next) => {
 router.post('/', async (req, res, next) => {
   try {
     const payload = buildPollPayload(req.body);
-    if (!payload.question) {
-      return res.status(400).json({ error: 'Poll question is required' });
-    }
-    if (payload.options.length < 2) {
-      return res.status(400).json({ error: 'At least 2 non-empty options are required' });
-    }
-    if (
-      payload.correctAnswerConfig.revealMode !== 'none' &&
-      !payload.correctAnswerConfig.correctOptionId
-    ) {
-      return res.status(400).json({
-        error: 'Please select which option is the correct answer',
-      });
-    }
-    if (
-      payload.correctAnswerConfig.revealMode === 'scheduled' &&
-      !payload.correctAnswerConfig.revealAt
-    ) {
-      return res.status(400).json({
-        error: 'Please set a reveal date and time for scheduled correct answer',
-      });
+    const validationError = validatePollPayload(payload);
+    if (validationError) {
+      return res.status(400).json({ error: validationError });
     }
 
     const poll = await Poll.create(payload);
-    const linkedEvent = payload.eventId
-      ? await Event.findById(payload.eventId).select('_id name eventDate').lean()
-      : null;
-    res.status(201).json({ ...poll.toObject(), linkedArticles: [], totalVotes: 0, linkedEvent });
+    await syncPollEvents(poll._id, payload.eventIds);
+    const linkedEvents =
+      payload.eventIds.length > 0
+        ? await Event.find({ _id: { $in: payload.eventIds } })
+            .select('_id name slug eventDate categoryIds')
+            .lean()
+        : [];
+    res.status(201).json({
+      ...poll.toObject(),
+      linkedArticles: [],
+      totalVotes: 0,
+      linkedEvents,
+      linkedEvent: linkedEvents[0] || null,
+    });
   } catch (err) {
     next(err);
   }
@@ -406,27 +814,9 @@ router.put('/:id', async (req, res, next) => {
     }
 
     const payload = buildPollPayload(req.body);
-    if (!payload.question) {
-      return res.status(400).json({ error: 'Poll question is required' });
-    }
-    if (payload.options.length < 2) {
-      return res.status(400).json({ error: 'At least 2 non-empty options are required' });
-    }
-    if (
-      payload.correctAnswerConfig.revealMode !== 'none' &&
-      !payload.correctAnswerConfig.correctOptionId
-    ) {
-      return res.status(400).json({
-        error: 'Please select which option is the correct answer',
-      });
-    }
-    if (
-      payload.correctAnswerConfig.revealMode === 'scheduled' &&
-      !payload.correctAnswerConfig.revealAt
-    ) {
-      return res.status(400).json({
-        error: 'Please set a reveal date and time for scheduled correct answer',
-      });
+    const validationError = validatePollPayload(payload);
+    if (validationError) {
+      return res.status(400).json({ error: validationError });
     }
 
     existing.question = payload.question;
@@ -434,19 +824,29 @@ router.put('/:id', async (req, res, next) => {
     existing.status = payload.status;
     existing.votingSettings = payload.votingSettings;
     existing.correctAnswerConfig = payload.correctAnswerConfig;
+    existing.eventIds = payload.eventIds;
     existing.eventId = payload.eventId || null;
 
     await existing.save();
+    await syncPollEvents(existing._id, payload.eventIds);
 
-    const [linkedArticles, linkedEvent] = await Promise.all([
+    const [linkedArticles, linkedEvents] = await Promise.all([
       Article.find({ pollId: existing._id }).select('_id title status').lean(),
-      existing.eventId
-        ? Event.findById(existing.eventId).select('_id name eventDate').lean()
-        : Promise.resolve(null),
+      existing.eventIds?.length > 0
+        ? Event.find({ _id: { $in: existing.eventIds } })
+            .select('_id name slug eventDate categoryIds')
+            .lean()
+        : Promise.resolve([]),
     ]);
     const totalVotes = await Vote.countDocuments({ pollId: existing._id });
 
-    res.json({ ...existing.toObject(), linkedArticles, totalVotes, linkedEvent });
+    res.json({
+      ...existing.toObject(),
+      linkedArticles,
+      totalVotes,
+      linkedEvents,
+      linkedEvent: linkedEvents[0] || null,
+    });
   } catch (err) {
     next(err);
   }
@@ -462,6 +862,8 @@ router.delete('/:id', async (req, res, next) => {
 
     await Promise.all([
       Article.updateMany({ pollId: poll._id }, { $set: { pollId: null } }),
+      Event.updateMany({ pollIds: poll._id }, { $pull: { pollIds: poll._id } }),
+      Event.updateMany({ pollId: poll._id }, { $set: { pollId: null } }),
       Vote.deleteMany({ pollId: poll._id }),
       poll.deleteOne(),
     ]);

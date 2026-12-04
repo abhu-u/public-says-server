@@ -1,70 +1,16 @@
 import express from 'express';
 import SiteConfig from '../models/SiteConfig.js';
 import Article from '../models/Article.js';
-import Vote from '../models/Vote.js';
-import Comment from '../models/Comment.js';
+import Event from '../models/Event.js';
+import { optionalAuth } from '../utils/auth.js';
+import { enrichArticlesWithPollStats } from '../utils/enrichArticles.js';
 
 const router = express.Router();
 
-async function enrichArticlesWithPollStats(articles) {
-  if (!articles || articles.length === 0) return [];
-  const articleIds = articles.map((a) => a._id);
-  const pollIds = [...new Set(articles.map((a) => a.pollId?._id).filter(Boolean))];
-
-  const [commentAgg, voteAgg] = await Promise.all([
-    Comment.aggregate([
-      { $match: { articleId: { $in: articleIds }, moderationStatus: 'active' } },
-      { $group: { _id: '$articleId', count: { $sum: 1 } } },
-    ]),
-    pollIds.length > 0
-      ? Vote.aggregate([
-          { $match: { pollId: { $in: pollIds } } },
-          { $group: { _id: { pollId: '$pollId', optionId: '$optionId' }, count: { $sum: 1 } } },
-        ])
-      : Promise.resolve([]),
-  ]);
-
-  const commentMap = new Map(commentAgg.map((c) => [String(c._id), c.count]));
-  const pollVotesMap = new Map();
-  for (const v of voteAgg) {
-    const pid = String(v._id.pollId);
-    if (!pollVotesMap.has(pid)) pollVotesMap.set(pid, new Map());
-    pollVotesMap.get(pid).set(String(v._id.optionId), v.count);
-  }
-
-  return articles.map((art) => {
-    const commentCount = commentMap.get(String(art._id)) || 0;
-    if (!art.pollId) return { ...art, commentCount };
-
-    const optCounts = pollVotesMap.get(String(art.pollId._id)) || new Map();
-    let totalVotes = 0;
-    for (const c of optCounts.values()) totalVotes += c;
-
-    const minVotes = art.pollId.votingSettings?.minVotesToShowCharts;
-    const chartsVisible = !minVotes || minVotes <= 0 || totalVotes >= minVotes;
-
-    const optionsWithStats = (art.pollId.options || []).map((opt) => {
-      const count = optCounts.get(String(opt._id)) || 0;
-      const pct = totalVotes > 0 ? Math.round((count / totalVotes) * 100) : 0;
-      return chartsVisible ? { ...opt, votes: count, percentage: pct } : opt;
-    });
-
-    return {
-      ...art,
-      commentCount,
-      pollId: {
-        ...art.pollId,
-        options: optionsWithStats,
-        totalVotes: chartsVisible ? totalVotes : null,
-        chartsVisible,
-      },
-    };
-  });
-}
-
 // GET /api/site-config/homepage
-router.get('/homepage', async (_req, res, next) => {
+router.get('/homepage', optionalAuth, async (req, res, next) => {
   try {
+    const isAdmin = req.query.admin === 'true';
     let config = await SiteConfig.findOne({ key: 'homepage' }).lean();
     if (!config) {
       config = {
@@ -73,6 +19,8 @@ router.get('/homepage', async (_req, res, next) => {
         heroArticleIds: [],
         rhsArticleIds: [],
         categoryHighlights: [],
+        categoryPopular: [],
+        highlightedEventId: null,
       };
     }
 
@@ -83,15 +31,24 @@ router.get('/homepage', async (_req, res, next) => {
       ...(config.categoryPopular || []).flatMap((ch) => ch.articleIds || []),
     ].filter(Boolean);
 
-    const rawArticles =
+    const articleQuery = { _id: { $in: allIds } };
+    if (!isAdmin) articleQuery.status = 'Published';
+
+    const [rawArticles, highlightedEvent] = await Promise.all([
       allIds.length > 0
-        ? await Article.find({ _id: { $in: allIds } })
+        ? Article.find(articleQuery)
             .populate('categoryId', 'name slug')
             .populate('pollId', 'question status options votingSettings')
             .lean()
-        : [];
+        : Promise.resolve([]),
+      config.highlightedEventId
+        ? Event.findById(config.highlightedEventId)
+            .select('_id name customTitle slug heroImage description eventDate endDate pollIds pollId')
+            .lean()
+        : Promise.resolve(null),
+    ]);
 
-    const enriched = await enrichArticlesWithPollStats(rawArticles);
+    const enriched = await enrichArticlesWithPollStats(rawArticles, req.user?._id);
     const articleMap = new Map(enriched.map((a) => [String(a._id), a]));
 
     const heroArticles = (config.heroArticleIds || [])
@@ -125,6 +82,8 @@ router.get('/homepage', async (_req, res, next) => {
       categoryPopular,
       heroArticles,
       rhsArticles,
+      highlightedEventId: config.highlightedEventId ? String(config.highlightedEventId) : null,
+      highlightedEvent: highlightedEvent || null,
     });
   } catch (err) {
     next(err);
@@ -140,6 +99,7 @@ router.put('/homepage', async (req, res, next) => {
       rhsArticleIds = [],
       categoryHighlights = [],
       categoryPopular = [],
+      highlightedEventId = null,
     } = req.body || {};
 
     const clampedCount = Math.min(5, Math.max(4, parseInt(heroCount, 10) || 5));
@@ -164,6 +124,7 @@ router.put('/homepage', async (req, res, next) => {
                 articleIds: Array.isArray(ch.articleIds) ? ch.articleIds.slice(0, 3) : [],
               }))
             : [],
+          highlightedEventId: highlightedEventId || null,
         },
       },
       { upsert: true, new: true }

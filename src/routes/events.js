@@ -8,6 +8,7 @@ import Vote from '../models/Vote.js';
 import { generateUniqueSlug } from '../utils/slugify.js';
 import { parsePagination, paginatedResponse } from '../utils/paginate.js';
 import { optionalAuth } from '../utils/auth.js';
+import { computeChartsVisible, computeResultsVisible } from '../utils/pollVisibility.js';
 
 const router = express.Router();
 
@@ -43,11 +44,12 @@ function normalizeEventPolls(ev) {
   return list;
 }
 
-// GET /api/events - List events with optional search, categoryId, pollId, hasPolls & pagination
+// GET /api/events - List events with optional search, categoryId, pollId, hasPolls, upcoming & pagination
 router.get('/', async (req, res, next) => {
   try {
-    const { search, categoryId, pollId, hasPolls, sort } = req.query;
+    const { search, categoryId, pollId, hasPolls, upcoming, sort } = req.query;
     const conditions = [];
+    const now = new Date();
 
     if (categoryId === 'none') {
       conditions.push({
@@ -67,33 +69,123 @@ router.get('/', async (req, res, next) => {
       });
     }
 
+    if (upcoming === 'true') {
+      conditions.push({
+        $or: [{ endDate: { $gte: now } }, { eventDate: { $gte: now } }],
+      });
+    }
+
     if (search && search.trim()) {
-      const regex = new RegExp(search.trim(), 'i');
-      conditions.push({ $or: [{ name: regex }, { description: regex }] });
+      const escaped = search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(escaped, 'i');
+      const matchingPolls = await Poll.find({ question: regex })
+        .select('_id eventIds eventId')
+        .lean();
+      const pollIdsMatched = [];
+      const eventIdsMatched = [];
+      for (const p of matchingPolls) {
+        pollIdsMatched.push(p._id);
+        if (Array.isArray(p.eventIds)) eventIdsMatched.push(...p.eventIds);
+        if (p.eventId) eventIdsMatched.push(p.eventId);
+      }
+      const orClauses = [{ name: regex }, { customTitle: regex }, { description: regex }];
+      if (pollIdsMatched.length > 0) {
+        orClauses.push(
+          { pollIds: { $in: pollIdsMatched } },
+          { pollId: { $in: pollIdsMatched } }
+        );
+      }
+      if (eventIdsMatched.length > 0) {
+        orClauses.push({ _id: { $in: eventIdsMatched } });
+      }
+      conditions.push({ $or: orClauses });
     }
 
     const filter = conditions.length > 0 ? { $and: conditions } : {};
     const pagination = parsePagination(req.query);
     const total = await Event.countDocuments(filter);
 
-    const sortObj =
-      sort === 'latest' ? { createdAt: -1, eventDate: -1 } : { eventDate: 1, createdAt: -1 };
+    let events;
+    if (sort === 'upcoming' && upcoming !== 'true') {
+      const rawAll = await Event.find(filter).select('_id eventDate endDate').lean();
+      const nowMs = now.getTime();
+      const upcomingItems = [];
+      const pastItems = [];
+      for (const item of rawAll) {
+        const effectiveEnd = new Date(item.endDate || item.eventDate).getTime();
+        if (effectiveEnd >= nowMs) upcomingItems.push(item);
+        else pastItems.push(item);
+      }
+      upcomingItems.sort((a, b) => new Date(a.eventDate) - new Date(b.eventDate));
+      pastItems.sort((a, b) => new Date(b.eventDate) - new Date(a.eventDate));
+      const combined = [...upcomingItems, ...pastItems];
+      const pageSlice = pagination
+        ? combined.slice(pagination.skip, pagination.skip + pagination.limit)
+        : combined;
+      const pageIds = pageSlice.map((e) => e._id);
+      const fetched =
+        pageIds.length > 0
+          ? await Event.find({ _id: { $in: pageIds } })
+              .populate('categoryIds', 'name slug')
+              .populate('pollIds', 'question status')
+              .populate('pollId', 'question status')
+              .lean()
+          : [];
+      const byId = new Map(fetched.map((e) => [String(e._id), e]));
+      events = pageIds.map((id) => byId.get(String(id))).filter(Boolean);
+    } else {
+      const sortObj =
+        sort === 'latest' ? { createdAt: -1, eventDate: -1 } : { eventDate: 1, createdAt: -1 };
 
-    let query = Event.find(filter)
-      .populate('categoryIds', 'name slug')
-      .populate('pollIds', 'question status')
-      .populate('pollId', 'question status')
-      .sort(sortObj);
+      let query = Event.find(filter)
+        .populate('categoryIds', 'name slug')
+        .populate('pollIds', 'question status')
+        .populate('pollId', 'question status')
+        .sort(sortObj);
 
-    if (pagination) {
-      query = query.skip(pagination.skip).limit(pagination.limit);
+      if (pagination) {
+        query = query.skip(pagination.skip).limit(pagination.limit);
+      }
+
+      events = await query.lean();
+    }
+    const evIds = events.map((e) => e._id);
+    const reversePolls =
+      evIds.length > 0
+        ? await Poll.find({ $or: [{ eventIds: { $in: evIds } }, { eventId: { $in: evIds } }] })
+            .select('_id question status eventIds eventId')
+            .lean()
+        : [];
+
+    const pollsByEv = new Map();
+    for (const p of reversePolls) {
+      const refs = [
+        ...(Array.isArray(p.eventIds) ? p.eventIds : []),
+        ...(p.eventId ? [p.eventId] : []),
+      ];
+      for (const refId of refs) {
+        const key = String(refId);
+        if (!pollsByEv.has(key)) pollsByEv.set(key, []);
+        pollsByEv.get(key).push({ _id: p._id, question: p.question, status: p.status });
+      }
     }
 
-    const events = await query.lean();
-    const normalized = events.map((ev) => ({
-      ...ev,
-      polls: normalizeEventPolls(ev),
-    }));
+    const normalized = events.map((ev) => {
+      const direct = normalizeEventPolls(ev);
+      const fromPolls = pollsByEv.get(String(ev._id)) || [];
+      const seen = new Set(direct.map((p) => String(p._id)));
+      const merged = [...direct];
+      for (const p of fromPolls) {
+        if (!seen.has(String(p._id))) {
+          seen.add(String(p._id));
+          merged.push(p);
+        }
+      }
+      return {
+        ...ev,
+        polls: merged,
+      };
+    });
 
     if (pagination) {
       return res.json(paginatedResponse(normalized, total, pagination));
@@ -117,7 +209,20 @@ router.get('/by-slug/:slug', optionalAuth, async (req, res, next) => {
       return res.status(404).json({ error: 'Event not found' });
     }
 
-    const polls = normalizeEventPolls(ev);
+    const [directPolls, reversePolls] = await Promise.all([
+      Promise.resolve(normalizeEventPolls(ev)),
+      Poll.find({ $or: [{ eventIds: ev._id }, { eventId: ev._id }] })
+        .select('question status options votingSettings correctAnswerConfig')
+        .lean(),
+    ]);
+    const seenPollIds = new Set(directPolls.map((p) => String(p._id)));
+    const polls = [...directPolls];
+    for (const rp of reversePolls) {
+      if (!seenPollIds.has(String(rp._id))) {
+        seenPollIds.add(String(rp._id));
+        polls.push(rp);
+      }
+    }
     const pollIds = polls.map((p) => p._id);
 
     const [linkedArticles, voteAgg, userVotes] = await Promise.all([
@@ -167,8 +272,8 @@ router.get('/by-slug/:slug', optionalAuth, async (req, res, next) => {
       let totalVotes = 0;
       for (const c of optMap.values()) totalVotes += c;
 
-      const minVotes = p.votingSettings?.minVotesToShowCharts;
-      const chartsVisible = !minVotes || minVotes <= 0 || totalVotes >= minVotes;
+      const resultsVisible = computeResultsVisible(p, false);
+      const chartsVisible = computeChartsVisible(p, totalVotes, false);
 
       const options = (p.options || []).map((opt) => {
         const count = optMap.get(String(opt._id)) || 0;
@@ -189,6 +294,8 @@ router.get('/by-slug/:slug', optionalAuth, async (req, res, next) => {
         ...p,
         options,
         totalVotes: chartsVisible ? totalVotes : null,
+        resultsVisible,
+        resultsHidden: !resultsVisible,
         chartsVisible,
         chartsHidden: !chartsVisible,
         userVoteOptionId: userVoteMap.get(pid) || null,

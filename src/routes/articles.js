@@ -1,4 +1,5 @@
 import express from 'express';
+import mongoose from 'mongoose';
 import Article from '../models/Article.js';
 import Category from '../models/Category.js';
 import Poll from '../models/Poll.js';
@@ -6,8 +7,14 @@ import Vote from '../models/Vote.js';
 import Comment from '../models/Comment.js';
 import { generateUniqueSlug } from '../utils/slugify.js';
 import { parsePagination, paginatedResponse } from '../utils/paginate.js';
+import { optionalAuth } from '../utils/auth.js';
+import { enrichArticlesWithPollStats } from '../utils/enrichArticles.js';
 
 const router = express.Router();
+
+function escapeRegex(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
 // Strip any embedded <img> tags from article body HTML (per requirement: no body images)
 function sanitizeArticleBody(html) {
@@ -26,7 +33,7 @@ router.get('/tags', async (req, res, next) => {
 });
 
 // GET /api/articles - List articles with search, filters, sorting & optional pagination
-router.get('/', async (req, res, next) => {
+router.get('/', optionalAuth, async (req, res, next) => {
   try {
     const { search, categoryId, categorySlug, tag, status, hasPoll, sort, excludeIds } = req.query;
     const filter = {};
@@ -58,8 +65,18 @@ router.get('/', async (req, res, next) => {
     }
 
     if (search && search.trim()) {
-      const regex = new RegExp(search.trim(), 'i');
-      filter.$or = [{ title: regex }, { excerpt: regex }, { tags: regex }];
+      const regex = new RegExp(escapeRegex(search.trim()), 'i');
+      const matchingPolls = await Poll.find({
+        $or: [{ question: regex }, { 'options.text': regex }],
+      })
+        .select('_id')
+        .lean();
+      const matchingPollIds = matchingPolls.map((p) => p._id);
+      const orClauses = [{ title: regex }, { excerpt: regex }, { tags: regex }];
+      if (matchingPollIds.length > 0) {
+        orClauses.push({ pollId: { $in: matchingPollIds } });
+      }
+      filter.$or = orClauses;
     }
 
     const sortObj = sort === 'popular' ? { views: -1, createdAt: -1 } : { createdAt: -1 };
@@ -77,62 +94,7 @@ router.get('/', async (req, res, next) => {
     }
 
     const articles = await query.lean();
-
-    // Enrich with active comment counts & poll vote breakdown (respecting minVotesToShowCharts)
-    const articleIds = articles.map((a) => a._id);
-    const pollIds = [...new Set(articles.map((a) => a.pollId?._id).filter(Boolean))];
-
-    const [commentAgg, voteAgg] = await Promise.all([
-      articleIds.length > 0
-        ? Comment.aggregate([
-            { $match: { articleId: { $in: articleIds }, moderationStatus: 'active' } },
-            { $group: { _id: '$articleId', count: { $sum: 1 } } },
-          ])
-        : Promise.resolve([]),
-      pollIds.length > 0
-        ? Vote.aggregate([
-            { $match: { pollId: { $in: pollIds } } },
-            { $group: { _id: { pollId: '$pollId', optionId: '$optionId' }, count: { $sum: 1 } } },
-          ])
-        : Promise.resolve([]),
-    ]);
-
-    const commentCountMap = new Map(commentAgg.map((c) => [String(c._id), c.count]));
-    const pollVotesMap = new Map();
-    for (const v of voteAgg) {
-      const pid = String(v._id.pollId);
-      if (!pollVotesMap.has(pid)) pollVotesMap.set(pid, new Map());
-      pollVotesMap.get(pid).set(String(v._id.optionId), v.count);
-    }
-
-    const enriched = articles.map((art) => {
-      const commentCount = commentCountMap.get(String(art._id)) || 0;
-      if (!art.pollId) return { ...art, commentCount };
-
-      const optCounts = pollVotesMap.get(String(art.pollId._id)) || new Map();
-      let totalVotes = 0;
-      for (const c of optCounts.values()) totalVotes += c;
-
-      const minVotes = art.pollId.votingSettings?.minVotesToShowCharts;
-      const chartsVisible = !minVotes || minVotes <= 0 || totalVotes >= minVotes;
-
-      const optionsWithStats = (art.pollId.options || []).map((opt) => {
-        const count = optCounts.get(String(opt._id)) || 0;
-        const pct = totalVotes > 0 ? Math.round((count / totalVotes) * 100) : 0;
-        return chartsVisible ? { ...opt, votes: count, percentage: pct } : opt;
-      });
-
-      return {
-        ...art,
-        commentCount,
-        pollId: {
-          ...art.pollId,
-          options: optionsWithStats,
-          totalVotes: chartsVisible ? totalVotes : null,
-          chartsVisible,
-        },
-      };
-    });
+    const enriched = await enrichArticlesWithPollStats(articles, req.user?._id);
 
     if (pagination) {
       return res.json(paginatedResponse(enriched, total, pagination));
