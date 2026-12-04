@@ -80,7 +80,8 @@ router.get('/homepage', async (_req, res, next) => {
       ...(config.heroArticleIds || []),
       ...(config.rhsArticleIds || []),
       ...(config.categoryHighlights || []).flatMap((ch) => ch.articleIds || []),
-    ];
+      ...(config.categoryPopular || []).flatMap((ch) => ch.articleIds || []),
+    ].filter(Boolean);
 
     const rawArticles =
       allIds.length > 0
@@ -94,28 +95,34 @@ router.get('/homepage', async (_req, res, next) => {
     const articleMap = new Map(enriched.map((a) => [String(a._id), a]));
 
     const heroArticles = (config.heroArticleIds || [])
-      .map((id) => articleMap.get(String(id)))
+      .map((id) => (id ? articleMap.get(String(id)) : null))
       .filter(Boolean)
       .slice(0, config.heroCount || 5);
 
     const rhsArticles = (config.rhsArticleIds || [])
-      .map((id) => articleMap.get(String(id)))
-      .filter(Boolean)
-      .slice(0, 4);
+      .slice(0, 4)
+      .map((id) => (id ? articleMap.get(String(id)) || null : null));
 
     const categoryHighlights = (config.categoryHighlights || []).map((ch) => ({
       categoryId: ch.categoryId,
       articles: (ch.articleIds || [])
-        .map((id) => articleMap.get(String(id)))
-        .filter(Boolean)
-        .slice(0, 4),
+        .slice(0, 4)
+        .map((id) => (id ? articleMap.get(String(id)) || null : null)),
+    }));
+
+    const categoryPopular = (config.categoryPopular || []).map((ch) => ({
+      categoryId: ch.categoryId,
+      articles: (ch.articleIds || [])
+        .slice(0, 3)
+        .map((id) => (id ? articleMap.get(String(id)) || null : null)),
     }));
 
     res.json({
       heroCount: config.heroCount || 5,
-      heroArticleIds: (config.heroArticleIds || []).map(String),
-      rhsArticleIds: (config.rhsArticleIds || []).map(String),
+      heroArticleIds: (config.heroArticleIds || []).filter(Boolean).map(String),
+      rhsArticleIds: (config.rhsArticleIds || []).map((id) => (id ? String(id) : null)),
       categoryHighlights,
+      categoryPopular,
       heroArticles,
       rhsArticles,
     });
@@ -132,6 +139,7 @@ router.put('/homepage', async (req, res, next) => {
       heroArticleIds = [],
       rhsArticleIds = [],
       categoryHighlights = [],
+      categoryPopular = [],
     } = req.body || {};
 
     const clampedCount = Math.min(5, Math.max(4, parseInt(heroCount, 10) || 5));
@@ -148,6 +156,12 @@ router.put('/homepage', async (req, res, next) => {
             ? categoryHighlights.map((ch) => ({
                 categoryId: ch.categoryId,
                 articleIds: Array.isArray(ch.articleIds) ? ch.articleIds.slice(0, 4) : [],
+              }))
+            : [],
+          categoryPopular: Array.isArray(categoryPopular)
+            ? categoryPopular.map((ch) => ({
+                categoryId: ch.categoryId,
+                articleIds: Array.isArray(ch.articleIds) ? ch.articleIds.slice(0, 3) : [],
               }))
             : [],
         },

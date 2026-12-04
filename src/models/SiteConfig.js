@@ -41,6 +41,10 @@ const siteConfigSchema = new mongoose.Schema(
       type: [categoryHighlightSchema],
       default: [],
     },
+    categoryPopular: {
+      type: [categoryHighlightSchema],
+      default: [],
+    },
   },
   { timestamps: true }
 );
