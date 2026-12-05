@@ -38,7 +38,7 @@ router.get('/homepage', optionalAuth, async (req, res, next) => {
       allIds.length > 0
         ? Article.find(articleQuery)
             .populate('categoryId', 'name slug')
-            .populate('pollId', 'question status options votingSettings')
+            .populate('pollId', 'question status options votingSettings correctAnswerConfig')
             .lean()
         : Promise.resolve([]),
       config.highlightedEventId

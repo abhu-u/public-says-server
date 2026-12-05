@@ -1,3 +1,4 @@
+import Article from '../models/Article.js';
 import Comment from '../models/Comment.js';
 import Vote from '../models/Vote.js';
 import { computeChartsVisible, computeResultsVisible } from './pollVisibility.js';
@@ -12,7 +13,7 @@ export async function enrichArticlesWithPollStats(articles, userId = null) {
   const articleIds = articles.map((a) => a._id);
   const pollIds = [...new Set(articles.map((a) => a.pollId?._id).filter(Boolean))];
 
-  const [commentAgg, voteAgg, userVotes] = await Promise.all([
+  const [commentAgg, voteAgg, userVotes, pollArticleAgg] = await Promise.all([
     articleIds.length > 0
       ? Comment.aggregate([
           { $match: { articleId: { $in: articleIds }, moderationStatus: 'active' } },
@@ -30,9 +31,16 @@ export async function enrichArticlesWithPollStats(articles, userId = null) {
           .select('pollId optionId')
           .lean()
       : Promise.resolve([]),
+    pollIds.length > 0
+      ? Article.aggregate([
+          { $match: { pollId: { $in: pollIds }, status: 'Published' } },
+          { $group: { _id: '$pollId', count: { $sum: 1 } } },
+        ])
+      : Promise.resolve([]),
   ]);
 
   const commentCountMap = new Map(commentAgg.map((c) => [String(c._id), c.count]));
+  const pollArticleCountMap = new Map(pollArticleAgg.map((p) => [String(p._id), p.count]));
   const pollVotesMap = new Map();
   for (const v of voteAgg) {
     const pid = String(v._id.pollId);
@@ -52,6 +60,22 @@ export async function enrichArticlesWithPollStats(articles, userId = null) {
 
     const resultsVisible = computeResultsVisible(art.pollId, false);
     const chartsVisible = computeChartsVisible(art.pollId, totalVotes, false);
+    const userVoteOptionId = userVoteMap.get(pid) || null;
+    const revealMode = art.pollId.correctAnswerConfig?.revealMode || 'none';
+    const revealAt = art.pollId.correctAnswerConfig?.revealAt
+      ? new Date(art.pollId.correctAnswerConfig.revealAt)
+      : null;
+    const isAnswerRevealed =
+      (revealMode === 'immediate' && Boolean(userVoteOptionId)) ||
+      (revealMode === 'scheduled' && Boolean(revealAt && new Date() >= revealAt));
+
+    const correctAnswerConfig = isAnswerRevealed
+      ? art.pollId.correctAnswerConfig
+      : {
+          revealMode,
+          revealAt: art.pollId.correctAnswerConfig?.revealAt || null,
+          correctOptionId: null,
+        };
 
     const optionsWithStats = (art.pollId.options || []).map((opt) => {
       const count = optCounts.get(String(opt._id)) || 0;
@@ -62,15 +86,19 @@ export async function enrichArticlesWithPollStats(articles, userId = null) {
     return {
       ...art,
       commentCount,
+      pollArticleCount: pollArticleCountMap.get(pid) || 1,
       pollId: {
         ...art.pollId,
         options: optionsWithStats,
+        correctAnswerConfig,
+        isAnswerRevealed,
         totalVotes: chartsVisible ? totalVotes : null,
         resultsVisible,
         resultsHidden: !resultsVisible,
         chartsVisible,
         chartsHidden: !chartsVisible,
-        userVoteOptionId: userVoteMap.get(pid) || null,
+        userVoteOptionId,
+        linkedArticleCount: pollArticleCountMap.get(pid) || 1,
       },
     };
   });

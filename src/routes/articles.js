@@ -86,7 +86,7 @@ router.get('/', optionalAuth, async (req, res, next) => {
 
     let query = Article.find(filter)
       .populate('categoryId', 'name slug')
-      .populate('pollId', 'question status options votingSettings')
+      .populate('pollId', 'question status options votingSettings correctAnswerConfig')
       .sort(sortObj);
 
     if (pagination) {
@@ -121,20 +121,24 @@ router.get('/by-slug/:slug', async (req, res, next) => {
       return res.status(404).json({ error: 'Article not found' });
     }
 
-    let suggestedArticles = [];
-    if (article.tags?.length > 0) {
-      suggestedArticles = await Article.find({
-        _id: { $ne: article._id },
-        status: 'Published',
-        tags: { $in: article.tags },
-      })
-        .populate('categoryId', 'name slug')
-        .sort({ views: -1, createdAt: -1 })
-        .limit(4)
-        .lean();
-    }
+    const [suggestedArticles, pollArticleCount] = await Promise.all([
+      article.tags?.length > 0
+        ? Article.find({
+            _id: { $ne: article._id },
+            status: 'Published',
+            tags: { $in: article.tags },
+          })
+            .populate('categoryId', 'name slug')
+            .sort({ views: -1, createdAt: -1 })
+            .limit(4)
+            .lean()
+        : Promise.resolve([]),
+      article.pollId?._id
+        ? Article.countDocuments({ pollId: article.pollId._id, status: 'Published' })
+        : Promise.resolve(0),
+    ]);
 
-    res.json({ ...article, suggestedArticles });
+    res.json({ ...article, pollArticleCount, suggestedArticles });
   } catch (err) {
     next(err);
   }

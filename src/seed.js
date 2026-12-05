@@ -415,6 +415,360 @@ async function seed() {
   passkeyPoll.correctAnswerConfig.correctOptionId = passkeyPoll.options[0]._id;
   await passkeyPoll.save();
 
+  // Additional Polls across all 5 categories (2 more per category = +10 polls)
+  const iplImpactPoll = await Poll.create({
+    question: 'Has the Impact Player substitution improved T20 cricket or sidelined all-rounders?',
+    options: [
+      { text: 'Improved entertainment & high scores' },
+      { text: 'Keep it only for chases' },
+      { text: 'Remove it to protect all-rounders' },
+    ],
+    status: 'Active',
+    votingSettings: {
+      showResultsImmediately: true,
+      resultsVisibility: 'immediate',
+      resultsVisibleAt: null,
+      allowEditVote: true,
+      closesAt: daysOffset(14, 20, 0),
+      chartsDisabled: false,
+      minVotesToShowCharts: null,
+    },
+    correctAnswerConfig: { correctOptionId: null, revealMode: 'none', revealAt: null },
+  });
+
+  const wtcFinalPoll = await Poll.create({
+    question: 'Should the World Test Championship Final expand to a best-of-three series?',
+    options: [
+      { text: 'Yes, best-of-three crowns a truer champion' },
+      { text: 'Keep a single match with reserve days' },
+      { text: 'Host it in rotating venues' },
+    ],
+    status: 'Active',
+    votingSettings: {
+      showResultsImmediately: true,
+      resultsVisibility: 'immediate',
+      resultsVisibleAt: null,
+      allowEditVote: true,
+      closesAt: daysOffset(18, 20, 0),
+      chartsDisabled: false,
+      minVotesToShowCharts: null,
+    },
+    correctAnswerConfig: { correctOptionId: null, revealMode: 'none', revealAt: null },
+  });
+
+  const rightToRepairPoll = await Poll.create({
+    question: 'Should smartphones be required to feature easily user-replaceable batteries by 2028?',
+    options: [
+      { text: 'Yes, extends phone lifespan & lowers e-waste' },
+      { text: 'Only if water resistance stays intact' },
+      { text: 'No, prioritize slimmer sealed designs' },
+    ],
+    status: 'Active',
+    votingSettings: {
+      showResultsImmediately: true,
+      resultsVisibility: 'immediate',
+      resultsVisibleAt: null,
+      allowEditVote: true,
+      closesAt: daysOffset(15, 20, 0),
+      chartsDisabled: false,
+      minVotesToShowCharts: null,
+    },
+    correctAnswerConfig: { correctOptionId: null, revealMode: 'none', revealAt: null },
+  });
+
+  const fiberVsSatPoll = await Poll.create({
+    question: 'Which technology will close the rural high-speed broadband gap fastest?',
+    options: [
+      { text: 'Low-earth-orbit satellite internet' },
+      { text: 'Public fiber-to-village networks' },
+      { text: '5G Fixed Wireless Access (FWA)' },
+    ],
+    status: 'Active',
+    votingSettings: {
+      showResultsImmediately: true,
+      resultsVisibility: 'immediate',
+      resultsVisibleAt: null,
+      allowEditVote: true,
+      closesAt: daysOffset(16, 20, 0),
+      chartsDisabled: false,
+      minVotesToShowCharts: null,
+    },
+    correctAnswerConfig: { correctOptionId: null, revealMode: 'none', revealAt: null },
+  });
+
+  const remoteVotingPoll = await Poll.create({
+    question: 'Should civic elections pilot verifiable remote voting for out-of-city domestic migrants?',
+    options: [
+      { text: 'Yes, start with municipal pilots' },
+      { text: 'Only for essential workers & students' },
+      { text: 'Keep in-person booths only' },
+    ],
+    status: 'Active',
+    votingSettings: {
+      showResultsImmediately: true,
+      resultsVisibility: 'immediate',
+      resultsVisibleAt: null,
+      allowEditVote: true,
+      closesAt: daysOffset(17, 20, 0),
+      chartsDisabled: false,
+      minVotesToShowCharts: null,
+    },
+    correctAnswerConfig: { correctOptionId: null, revealMode: 'none', revealAt: null },
+  });
+
+  const housingZoningPoll = await Poll.create({
+    question: 'Will higher-density transit-corridor zoning lower metro rents faster than rent caps?',
+    options: [
+      { text: 'Yes, building near metro stops adds supply' },
+      { text: 'Pair higher density with affordable quotas' },
+      { text: 'Prioritize strict rent caps' },
+    ],
+    status: 'Active',
+    votingSettings: {
+      showResultsImmediately: true,
+      resultsVisibility: 'immediate',
+      resultsVisibleAt: null,
+      allowEditVote: true,
+      closesAt: daysOffset(19, 20, 0),
+      chartsDisabled: false,
+      minVotesToShowCharts: null,
+    },
+    correctAnswerConfig: { correctOptionId: null, revealMode: 'none', revealAt: null },
+  });
+
+  const theatricalWindowPoll = await Poll.create({
+    question: 'Should big-screen theatrical releases keep an 8-week exclusivity window before OTT streaming?',
+    options: [
+      { text: 'Yes, protects cinemas & word-of-mouth runs' },
+      { text: '4 weeks is enough' },
+      { text: 'Release simultaneously everywhere' },
+    ],
+    status: 'Active',
+    votingSettings: {
+      showResultsImmediately: true,
+      resultsVisibility: 'immediate',
+      resultsVisibleAt: null,
+      allowEditVote: true,
+      closesAt: daysOffset(15, 21, 0),
+      chartsDisabled: false,
+      minVotesToShowCharts: null,
+    },
+    correctAnswerConfig: { correctOptionId: null, revealMode: 'none', revealAt: null },
+  });
+
+  const concertPricingPoll = await Poll.create({
+    question: 'Should stadium concert organizers ban dynamic surge pricing during fan presales?',
+    options: [
+      { text: 'Yes, mandate fixed face-value tiers' },
+      { text: 'Allow dynamic pricing for VIP only' },
+      { text: 'Let market demand set prices' },
+    ],
+    status: 'Active',
+    votingSettings: {
+      showResultsImmediately: true,
+      resultsVisibility: 'immediate',
+      resultsVisibleAt: null,
+      allowEditVote: true,
+      closesAt: daysOffset(16, 21, 0),
+      chartsDisabled: false,
+      minVotesToShowCharts: null,
+    },
+    correctAnswerConfig: { correctOptionId: null, revealMode: 'none', revealAt: null },
+  });
+
+  const workweekPoll = await Poll.create({
+    question: 'Could a 4-day compressed workweek boost productivity in tech and service offices?',
+    options: [
+      { text: 'Yes, fewer meetings & sharper focus' },
+      { text: 'Trial on alternating Fridays first' },
+      { text: 'No, 5-day availability is essential' },
+    ],
+    status: 'Active',
+    votingSettings: {
+      showResultsImmediately: true,
+      resultsVisibility: 'immediate',
+      resultsVisibleAt: null,
+      allowEditVote: true,
+      closesAt: daysOffset(18, 20, 0),
+      chartsDisabled: false,
+      minVotesToShowCharts: null,
+    },
+    correctAnswerConfig: { correctOptionId: null, revealMode: 'none', revealAt: null },
+  });
+
+  const greywaterPoll = await Poll.create({
+    question: 'Should new urban commercial towers be required to recycle 100% of greywater on-site?',
+    options: [
+      { text: 'Yes, vital for summer water security' },
+      { text: 'Mandatory only for large campuses' },
+      { text: 'Use tax rebates instead of mandates' },
+    ],
+    status: 'Active',
+    votingSettings: {
+      showResultsImmediately: true,
+      resultsVisibility: 'immediate',
+      resultsVisibleAt: null,
+      allowEditVote: true,
+      closesAt: daysOffset(20, 20, 0),
+      chartsDisabled: false,
+      minVotesToShowCharts: null,
+    },
+    correctAnswerConfig: { correctOptionId: null, revealMode: 'none', revealAt: null },
+  });
+
+  // Dedicated 1-to-1 polls so most grid cards display distinct poll questions (while championsPoll, aiPoll, transitPoll remain shared across 2 articles each)
+  const extraDedicatedPolls = await Poll.insertMany([
+    {
+      question: 'Should city heat action plans mandate shaded transit stops & cool roofs by default?',
+      options: [{ text: 'Yes, prioritize shaded stops & cool roofs' }, { text: 'Phase in with municipal grants' }, { text: 'Focus on tree canopy first' }],
+      status: 'Active',
+      votingSettings: { showResultsImmediately: true, resultsVisibility: 'immediate', allowEditVote: true, closesAt: daysOffset(14, 20, 0) },
+    },
+    {
+      question: 'Do festival awards help indie films sustain longer theatrical runs?',
+      options: [{ text: 'Yes, word-of-mouth drives week 2-4 seats' }, { text: 'Only in metro multiplexes' }, { text: 'Streaming buzz matters more' }],
+      status: 'Active',
+      votingSettings: { showResultsImmediately: true, resultsVisibility: 'immediate', allowEditVote: true, closesAt: daysOffset(14, 20, 0) },
+    },
+    {
+      question: 'Will left-arm wrist spin be the biggest weapon in evening white-ball chases?',
+      options: [{ text: 'Yes, middle-over control wins finals' }, { text: 'Dew neutralizes wrist spin' }, { text: 'Express pace still dominates' }],
+      status: 'Active',
+      votingSettings: { showResultsImmediately: true, resultsVisibility: 'immediate', allowEditVote: true, closesAt: daysOffset(12, 20, 0) },
+    },
+    {
+      question: 'Should domestic boards cap red-ball bowling spells using GPS workload telemetry?',
+      options: [{ text: 'Yes, prevents stress injuries' }, { text: 'Use telemetry as advisory only' }, { text: 'Let captains manage spells live' }],
+      status: 'Active',
+      votingSettings: { showResultsImmediately: true, resultsVisibility: 'immediate', allowEditVote: true, closesAt: daysOffset(16, 20, 0) },
+    },
+    {
+      question: 'Should banks phase out SMS OTP logins completely in favor of device passkeys?',
+      options: [{ text: 'Yes, SMS phishing is too risky' }, { text: 'Keep SMS OTP as fallback' }, { text: 'Offer hardware keys for high limits' }],
+      status: 'Active',
+      votingSettings: { showResultsImmediately: true, resultsVisibility: 'immediate', allowEditVote: true, closesAt: daysOffset(15, 20, 0) },
+    },
+    {
+      question: 'What is the biggest bottleneck holding back cleaner interstate solar grid dispatch?',
+      options: [{ text: 'Battery storage capacity' }, { text: 'Interstate transmission lines' }, { text: 'Smart metering & time-of-day tariffs' }],
+      status: 'Active',
+      votingSettings: { showResultsImmediately: true, resultsVisibility: 'immediate', allowEditVote: true, closesAt: daysOffset(15, 20, 0) },
+    },
+    {
+      question: 'Will electrified coastal rail corridors shift intercity travelers away from short flights?',
+      options: [{ text: 'Yes, under-4-hour rail wins commuters' }, { text: 'Only with reliable high-speed coaches' }, { text: 'Business flyers will keep flying' }],
+      status: 'Active',
+      votingSettings: { showResultsImmediately: true, resultsVisibility: 'immediate', allowEditVote: true, closesAt: daysOffset(17, 20, 0) },
+    },
+    {
+      question: 'Should property registration offices publish full GIS ownership history online?',
+      options: [{ text: 'Yes, cuts title fraud drastically' }, { text: 'Require buyer-owner OTP consent' }, { text: 'Roll out in metros before rural districts' }],
+      status: 'Active',
+      votingSettings: { showResultsImmediately: true, resultsVisibility: 'immediate', allowEditVote: true, closesAt: daysOffset(18, 20, 0) },
+    },
+    {
+      question: 'What neighborhood upgrade deserves top priority in participatory ward budgets?',
+      options: [{ text: 'Walkable footpaths & streetlights' }, { text: 'Stormwater drains & flood control' }, { text: 'Local parks & public libraries' }],
+      status: 'Active',
+      votingSettings: { showResultsImmediately: true, resultsVisibility: 'immediate', allowEditVote: true, closesAt: daysOffset(16, 20, 0) },
+    },
+    {
+      question: 'Do locker-room sports docuseries build stronger fan loyalty than highlight reels?',
+      options: [{ text: 'Yes, behind-the-scenes stories hook fans' }, { text: 'Only right after major tournaments' }, { text: 'Live matches remain everything' }],
+      status: 'Active',
+      votingSettings: { showResultsImmediately: true, resultsVisibility: 'immediate', allowEditVote: true, closesAt: daysOffset(14, 21, 0) },
+    },
+    {
+      question: 'Should municipal stormwater sensors automatically trigger live bus route alerts?',
+      options: [{ text: 'Yes, saves hours during heavy rain' }, { text: 'Pair alerts with metro feeder shuttles' }, { text: 'Fix drainage capacity first' }],
+      status: 'Active',
+      votingSettings: { showResultsImmediately: true, resultsVisibility: 'immediate', allowEditVote: true, closesAt: daysOffset(19, 20, 0) },
+    },
+    {
+      question: "Has expanded women's franchise cricket closed the grassroots visibility gap?",
+      options: [{ text: 'Yes, primetime doubleheaders changed everything' }, { text: 'Needs longer home-and-away seasons' }, { text: 'Invest more in school leagues first' }],
+      status: 'Active',
+      votingSettings: { showResultsImmediately: true, resultsVisibility: 'immediate', allowEditVote: true, closesAt: daysOffset(18, 20, 0) },
+    },
+    {
+      question: "Do faster 18-second Hawk-Eye DRS reviews keep umpires' calls fair and crisp?",
+      options: [{ text: 'Yes, trims annoying dead time' }, { text: 'Accuracy still matters more than speed' }, { text: 'Remove umpire call gray zones' }],
+      status: 'Active',
+      votingSettings: { showResultsImmediately: true, resultsVisibility: 'immediate', allowEditVote: true, closesAt: daysOffset(17, 20, 0) },
+    },
+    {
+      question: 'Should government clouds complete post-quantum encryption upgrades before 2028?',
+      options: [{ text: 'Yes, protect long-term citizen records now' }, { text: 'Start with health & tax databases' }, { text: 'Wait for hardware acceleration maturity' }],
+      status: 'Active',
+      votingSettings: { showResultsImmediately: true, resultsVisibility: 'immediate', allowEditVote: true, closesAt: daysOffset(19, 20, 0) },
+    },
+    {
+      question: 'Would instant cashflow-based open banking loans help neighborhood small businesses grow?',
+      options: [{ text: 'Yes, cuts collateral red tape' }, { text: 'Strict data-consent limits needed' }, { text: 'Cap fintech interest rates first' }],
+      status: 'Active',
+      votingSettings: { showResultsImmediately: true, resultsVisibility: 'immediate', allowEditVote: true, closesAt: daysOffset(18, 20, 0) },
+    },
+    {
+      question: 'Should state public hospitals unify QR-verified diagnostic reports across clinics?',
+      options: [{ text: 'Yes, avoids repeat lab bills' }, { text: 'Require explicit patient app approval' }, { text: 'Fix lab staffing shortages first' }],
+      status: 'Active',
+      votingSettings: { showResultsImmediately: true, resultsVisibility: 'immediate', allowEditVote: true, closesAt: daysOffset(20, 20, 0) },
+    },
+    {
+      question: 'Should contractor road payouts wait until residents sign off on geo-tagged repairs?',
+      options: [{ text: 'Yes, boosts road quality immediately' }, { text: 'Use independent engineering audits instead' }, { text: 'Test in high-traffic wards first' }],
+      status: 'Active',
+      votingSettings: { showResultsImmediately: true, resultsVisibility: 'immediate', allowEditVote: true, closesAt: daysOffset(19, 20, 0) },
+    },
+    {
+      question: 'Do localized regional-language web originals beat global sitcoms in non-metro towns?',
+      options: [{ text: 'Yes, relatable stories drive full binges' }, { text: 'Strong dubbing alone can work' }, { text: 'Mobile data pricing drives watch time' }],
+      status: 'Active',
+      votingSettings: { showResultsImmediately: true, resultsVisibility: 'immediate', allowEditVote: true, closesAt: daysOffset(17, 21, 0) },
+    },
+    {
+      question: 'Why are young music fans returning to full album listening & vinyl pressings?',
+      options: [{ text: 'Tired of 15-second algorithm loops' }, { text: 'Lossless audio & tactile collectibles' }, { text: 'It is mostly a niche collector trend' }],
+      status: 'Active',
+      votingSettings: { showResultsImmediately: true, resultsVisibility: 'immediate', allowEditVote: true, closesAt: daysOffset(18, 21, 0) },
+    },
+    {
+      question: 'Can solar-assisted inland river barges cut interstate freight congestion sustainably?',
+      options: [{ text: 'Yes, ideal for bulk cement & grain' }, { text: 'Needs year-round river dredging first' }, { text: 'Dedicated rail freight is faster' }],
+      status: 'Active',
+      votingSettings: { showResultsImmediately: true, resultsVisibility: 'immediate', allowEditVote: true, closesAt: daysOffset(20, 20, 0) },
+    },
+    {
+      question: 'Should apartment renters be allowed to earn clean power credits from shared solar co-ops?',
+      options: [{ text: 'Yes, virtual net-metering should expand' }, { text: 'Let housing societies manage credits' }, { text: 'Grid utilities need clear rules first' }],
+      status: 'Active',
+      votingSettings: { showResultsImmediately: true, resultsVisibility: 'immediate', allowEditVote: true, closesAt: daysOffset(21, 20, 0) },
+    },
+  ]);
+  const [
+    urbanHeatPoll,
+    indieCinemaPoll,
+    wristSpinPoll,
+    paceTelemetryPoll,
+    passkeyBankPoll,
+    solarGridDispatchPoll,
+    coastalRailPoll,
+    landRegistryPoll,
+    wardBudgetPoll,
+    sportsDocPoll,
+    civicDrainagePoll,
+    womensLeaguePoll,
+    drsSpeedPoll,
+    pqcCloudPoll,
+    openBankingPoll,
+    healthPortalsPoll,
+    tenderPortalsPoll,
+    dubbedOriginalsPoll,
+    vinylRevivalPoll,
+    inlandBargePoll,
+    solarCoopPoll,
+  ] = extraDedicatedPolls;
+
   // 5. Events (past events for timeline markers + 6 upcoming events for Home, Events Page & navbar highlight)
   const events = await Event.insertMany([
     {
@@ -568,6 +922,18 @@ async function seed() {
   evMandatePoll.eventId = events[8]._id;
   passkeyPoll.eventIds = [events[6]._id];
   passkeyPoll.eventId = events[6]._id;
+  iplImpactPoll.eventIds = [events[9]._id];
+  iplImpactPoll.eventId = events[9]._id;
+  wtcFinalPoll.eventIds = [events[9]._id];
+  wtcFinalPoll.eventId = events[9]._id;
+  housingZoningPoll.eventIds = [events[4]._id];
+  housingZoningPoll.eventId = events[4]._id;
+  theatricalWindowPoll.eventIds = [events[5]._id];
+  theatricalWindowPoll.eventId = events[5]._id;
+  concertPricingPoll.eventIds = [events[5]._id];
+  concertPricingPoll.eventId = events[5]._id;
+  greywaterPoll.eventIds = [events[7]._id];
+  greywaterPoll.eventId = events[7]._id;
   await Promise.all([
     championsPoll.save(),
     aiPoll.save(),
@@ -578,6 +944,12 @@ async function seed() {
     gridBatteryPoll.save(),
     evMandatePoll.save(),
     passkeyPoll.save(),
+    iplImpactPoll.save(),
+    wtcFinalPoll.save(),
+    housingZoningPoll.save(),
+    theatricalWindowPoll.save(),
+    concertPricingPoll.save(),
+    greywaterPoll.save(),
   ]);
 
   // 6. Articles (23 Published + 1 Scheduled + 1 Draft)
@@ -705,7 +1077,7 @@ async function seed() {
       tags: ['climate', 'cities', 'policy'],
       status: 'Published',
       views: 495,
-      pollId: privatePulsePoll._id,
+      pollId: urbanHeatPoll._id,
       createdAt: daysOffset(-3, 8, 30),
     },
     {
@@ -733,7 +1105,7 @@ async function seed() {
       tags: ['cinema', 'indie', 'box-office'],
       status: 'Published',
       views: 390,
-      pollId: streamingPoll._id,
+      pollId: indieCinemaPoll._id,
       createdAt: daysOffset(-1, 15, 0),
     },
     {
@@ -774,7 +1146,7 @@ async function seed() {
       tags: ['cricket', 'analytics', 'champions-trophy'],
       status: 'Published',
       views: 685,
-      pollId: championsPoll._id,
+      pollId: wristSpinPoll._id,
       createdAt: daysOffset(-1, 18, 0),
     },
     {
@@ -788,7 +1160,7 @@ async function seed() {
       tags: ['sports-science', 'bowling', 'cricket'],
       status: 'Published',
       views: 510,
-      pollId: null,
+      pollId: paceTelemetryPoll._id,
       createdAt: daysOffset(-2, 17, 0),
     },
     {
@@ -816,7 +1188,7 @@ async function seed() {
       tags: ['security', 'fintech', 'authentication'],
       status: 'Published',
       views: 475,
-      pollId: codingPoll._id,
+      pollId: passkeyBankPoll._id,
       createdAt: daysOffset(-2, 14, 20),
     },
     {
@@ -830,7 +1202,7 @@ async function seed() {
       tags: ['energy', 'solar', 'grid'],
       status: 'Published',
       views: 560,
-      pollId: privatePulsePoll._id,
+      pollId: solarGridDispatchPoll._id,
       createdAt: daysOffset(-1, 12, 30),
     },
     {
@@ -844,7 +1216,7 @@ async function seed() {
       tags: ['rail', 'infrastructure', 'transport'],
       status: 'Published',
       views: 430,
-      pollId: highwayPoll._id,
+      pollId: coastalRailPoll._id,
       createdAt: daysOffset(-1, 8, 45),
     },
     {
@@ -858,7 +1230,7 @@ async function seed() {
       tags: ['logistics', 'highways', 'economy'],
       status: 'Published',
       views: 380,
-      pollId: null,
+      pollId: privatePulsePoll._id,
       createdAt: daysOffset(-4, 16, 15),
     },
     {
@@ -872,7 +1244,7 @@ async function seed() {
       tags: ['governance', 'civic-tech', 'policy'],
       status: 'Published',
       views: 520,
-      pollId: transitPoll._id,
+      pollId: landRegistryPoll._id,
       createdAt: daysOffset(-1, 14, 0),
     },
     {
@@ -886,7 +1258,7 @@ async function seed() {
       tags: ['civic', 'budget', 'democracy'],
       status: 'Published',
       views: 445,
-      pollId: transitPoll._id,
+      pollId: wardBudgetPoll._id,
       createdAt: daysOffset(-3, 15, 30),
     },
     {
@@ -900,7 +1272,7 @@ async function seed() {
       tags: ['documentaries', 'streaming', 'sports'],
       status: 'Published',
       views: 490,
-      pollId: streamingPoll._id,
+      pollId: sportsDocPoll._id,
       createdAt: daysOffset(-1, 19, 0),
     },
     {
@@ -970,8 +1342,293 @@ async function seed() {
       tags: ['infrastructure', 'cities', 'governance'],
       status: 'Published',
       views: 505,
-      pollId: transitPoll._id,
+      pollId: civicDrainagePoll._id,
       createdAt: daysOffset(0, 12, 10),
+    },
+    // Extra Sports Articles (+4)
+    {
+      title: 'Impact Player Rule Under Scrutiny as 230-Plus T20 Totals Become Routine',
+      slug: 'impact-player-rule-scrutiny-t20-cricket',
+      excerpt: 'Franchise coaches and former all-rounders clash over whether extra specialists unbalance T20.',
+      content:
+        '<h2>Tactical Depth vs. All-Rounder Shortage</h2><p>Captains enjoy fielding a sixth bowler in tight chases, but national selectors worry part-time bowlers rarely get clutch overs.</p>',
+      featuredImage: 'https://images.unsplash.com/photo-1517649763962-0c623066013b?w=800&h=600&fit=crop&q=80',
+      categoryId: catMap.sports,
+      tags: ['t20', 'cricket', 'rules'],
+      status: 'Published',
+      views: 645,
+      pollId: iplImpactPoll._id,
+      createdAt: daysOffset(-2, 10, 0),
+    },
+    {
+      title: 'Should the World Test Championship Final Become a Best-of-Three Series?',
+      slug: 'world-test-championship-best-of-three-debate',
+      excerpt: 'Cricket boards weigh calendar congestion against giving five-day purists a three-Test decider.',
+      content:
+        '<h2>Deciding Test Cricket’s Ultimate Prize</h2><p>Supporters point out a single rain-hit Test leaves fans wanting, while broadcasters cite June-window scheduling hurdles.</p>',
+      featuredImage: 'https://images.unsplash.com/photo-1579952363873-27f3bade9f55?w=800&h=600&fit=crop&q=80',
+      categoryId: catMap.sports,
+      tags: ['test-cricket', 'wtc', 'calendar'],
+      status: 'Published',
+      views: 530,
+      pollId: wtcFinalPoll._id,
+      createdAt: daysOffset(-3, 14, 0),
+    },
+    {
+      title: "Women's Franchise Cricket Doubles Primetime Broadcast Audience in 2026",
+      slug: 'womens-franchise-cricket-primetime-audience-2026',
+      excerpt: 'Sold-out evening doubleheaders and tighter bowling attacks drive record youth viewership.',
+      content:
+        '<h2>A New Commercial Benchmark</h2><p>Grassroots academies report a 45% jump in U-16 registrations across Tier-2 cities following the expanded spring season.</p>',
+      featuredImage: 'https://images.unsplash.com/photo-1526676037777-05a232554f77?w=800&h=600&fit=crop&q=80',
+      categoryId: catMap.sports,
+      tags: ['cricket', 'womens-sports', 'broadcast'],
+      status: 'Published',
+      views: 490,
+      pollId: womensLeaguePoll._id,
+      createdAt: daysOffset(-5, 16, 0),
+    },
+    {
+      title: 'Hawk-Eye Ball Tracking Upgrades Cut DRS Review Times Under 18 Seconds',
+      slug: 'hawk-eye-upgrades-cut-drs-review-times',
+      excerpt: 'Higher-frame optical cameras trim mid-over delays and reduce umpire call disputes.',
+      content:
+        '<h2>Faster Officiating Tech</h2><p>Match referees confirmed the automated seam-contact overlay will roll out across all bilateral white-ball series next month.</p>',
+      featuredImage: 'https://images.unsplash.com/photo-1547347298-4074fc3086f0?w=800&h=600&fit=crop&q=80',
+      categoryId: catMap.sports,
+      tags: ['technology', 'cricket', 'officiating'],
+      status: 'Published',
+      views: 415,
+      pollId: drsSpeedPoll._id,
+      createdAt: daysOffset(-6, 15, 0),
+    },
+    // Extra Technology Articles (+4)
+    {
+      title: 'Right-to-Repair Rules Push Smartphone Makers Toward Modular Batteries',
+      slug: 'right-to-repair-modular-smartphone-batteries',
+      excerpt: 'Adhesive pull-tabs and 5-year spare part mandates gain momentum across major consumer markets.',
+      content:
+        '<h2>Ending Glue-Sealed E-Waste</h2><p>Independent repair shops tested new clip-on battery brackets that swap cells in under five minutes without sacrificing IP68 sealing.</p>',
+      featuredImage: 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=800&h=600&fit=crop&q=80',
+      categoryId: catMap.technology,
+      tags: ['hardware', 'right-to-repair', 'sustainability'],
+      status: 'Published',
+      views: 590,
+      pollId: rightToRepairPoll._id,
+      createdAt: daysOffset(-2, 11, 30),
+    },
+    {
+      title: 'LEO Satellite Broadband Enters Rural Clinic & School Connectivity Pilots',
+      slug: 'leo-satellite-broadband-rural-connectivity',
+      excerpt: 'Sub-40ms satellite links pair with village Wi-Fi hotspots where trenching fiber takes years.',
+      content:
+        '<h2>Bridging Mountain & Island Terrain</h2><p>Telecom regulators approved shared backhaul trials comparing LEO dishes against 5G FWA towers across 200 panchayats.</p>',
+      featuredImage: 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=800&h=600&fit=crop&q=80',
+      categoryId: catMap.technology,
+      tags: ['telecom', 'broadband', 'rural-tech'],
+      status: 'Published',
+      views: 525,
+      pollId: fiberVsSatPoll._id,
+      createdAt: daysOffset(-3, 13, 45),
+    },
+    {
+      title: 'Post-Quantum Encryption Rollout Begins Across Government Cloud Portals',
+      slug: 'post-quantum-encryption-cloud-portals',
+      excerpt: 'NIST-standardized lattice algorithms shield long-term health and tax records from future decryption.',
+      content:
+        '<h2>Upgrading TLS Before Quantum Scale</h2><p>Security teams are deploying hybrid classical-plus-PQC handshakes with negligible latency overhead.</p>',
+      featuredImage: 'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?w=800&h=600&fit=crop&q=80',
+      categoryId: catMap.technology,
+      tags: ['cybersecurity', 'encryption', 'cloud'],
+      status: 'Published',
+      views: 440,
+      pollId: pqcCloudPoll._id,
+      createdAt: daysOffset(-4, 17, 0),
+    },
+    {
+      title: 'Open Banking APIs Cut Small-Business Loan Approval Times to Under 15 Minutes',
+      slug: 'open-banking-apis-sme-loan-approvals',
+      excerpt: 'Consent-based cashflow sharing replaces weeks of scanned paper bank statements.',
+      content:
+        '<h2>Real-Time Credit Underwriting</h2><p>Neighborhood merchants with clean GST and UPI histories are unlocking lower-interest working capital without collateral bottlenecks.</p>',
+      featuredImage: 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=800&h=600&fit=crop&q=80',
+      categoryId: catMap.technology,
+      tags: ['fintech', 'apis', 'sme'],
+      status: 'Published',
+      views: 395,
+      pollId: openBankingPoll._id,
+      createdAt: daysOffset(-5, 18, 30),
+    },
+    // Extra Politics Articles (+4)
+    {
+      title: 'Election Panel Evaluates Verifiable Remote Ballots for Domestic Migrants',
+      slug: 'verifiable-remote-ballots-domestic-migrants',
+      excerpt: 'Constitutional experts review tamper-evident kiosk prototypes ahead of municipal trials.',
+      content:
+        '<h2>Making Every Registered Vote Count</h2><p>Millions of seasonal workers miss local elections due to travel costs; multi-party committees will audit paper-trail safeguards first.</p>',
+      featuredImage: 'https://images.unsplash.com/photo-1540910419892-4a36d2c3266c?w=800&h=600&fit=crop&q=80',
+      categoryId: catMap.politics,
+      tags: ['elections', 'civic-tech', 'democracy'],
+      status: 'Published',
+      views: 605,
+      pollId: remoteVotingPoll._id,
+      createdAt: daysOffset(-2, 9, 45),
+    },
+    {
+      title: 'Transit-Oriented Zoning Sparks Debate Between Metro Commuters & Heritage Groups',
+      slug: 'transit-oriented-zoning-metro-rents-debate',
+      excerpt: 'Draft master plans allow taller mixed-use apartments within 500 meters of rail stations.',
+      content:
+        '<h2>Supply Near Stations vs. Civic Infrastructure</h2><p>Urban economists project mid-rise corridor housing could stabilize rents, provided water and school capacity scale in lockstep.</p>',
+      featuredImage: 'https://images.unsplash.com/photo-1480714378408-67cf0d13bc1b?w=800&h=600&fit=crop&q=80',
+      categoryId: catMap.politics,
+      tags: ['housing', 'urban-policy', 'metro'],
+      status: 'Published',
+      views: 485,
+      pollId: housingZoningPoll._id,
+      createdAt: daysOffset(-4, 11, 20),
+    },
+    {
+      title: 'Public Hospital Portals Standardize Unified Digital Lab Reports Across States',
+      slug: 'public-hospital-portals-unified-lab-reports',
+      excerpt: 'QR-verified diagnostics let patients switch clinics without repeating costly blood panels.',
+      content:
+        '<h2>Interoperable Healthcare Records</h2><p>Opt-in consent dashboards ensure patients see every hospital that accesses their diagnostic history.</p>',
+      featuredImage: 'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?w=800&h=600&fit=crop&q=80',
+      categoryId: catMap.politics,
+      tags: ['healthcare', 'governance', 'digital-public-goods'],
+      status: 'Published',
+      views: 370,
+      pollId: healthPortalsPoll._id,
+      createdAt: daysOffset(-5, 13, 15),
+    },
+    {
+      title: 'Open Municipal Tender Portals Publish Real-Time Road Repair Milestones',
+      slug: 'open-municipal-tender-portals-road-milestones',
+      excerpt: 'Geo-tagged before-and-after contractor photos tie final payouts to resident ward sign-offs.',
+      content:
+        '<h2>Accountability in Local Works</h2><p>Early pilot wards reported a 28% faster resolution cycle on monsoon pothole contracts.</p>',
+      featuredImage: 'https://images.unsplash.com/photo-1517245386807-bb43f82c33c4?w=800&h=600&fit=crop&q=80',
+      categoryId: catMap.politics,
+      tags: ['transparency', 'municipal', 'infrastructure'],
+      status: 'Published',
+      views: 350,
+      pollId: tenderPortalsPoll._id,
+      createdAt: daysOffset(-6, 14, 40),
+    },
+    // Extra Entertainment Articles (+4)
+    {
+      title: 'Multiplex Chains Push for Mandatory 8-Week Theatrical Window Before OTT Drops',
+      slug: 'multiplex-chains-8-week-theatrical-window',
+      excerpt: 'Exhibitors warn shorter streaming gaps erode repeat family attendance in non-holiday weeks.',
+      content:
+        '<h2>Protecting the Big-Screen Habit</h2><p>Studios remain split between blockbuster holdouts and mid-budget dramas relying on early streaming licensing fees.</p>',
+      featuredImage: 'https://images.unsplash.com/photo-1478720568477-152d9b164e26?w=800&h=600&fit=crop&q=80',
+      categoryId: catMap.entertainment,
+      tags: ['cinema', 'theaters', 'streaming'],
+      status: 'Published',
+      views: 545,
+      pollId: theatricalWindowPoll._id,
+      createdAt: daysOffset(-2, 16, 15),
+    },
+    {
+      title: 'Concert Ticketing Reforms Target Surge Pricing & Bot Resellers Ahead of Tour Season',
+      slug: 'concert-ticketing-reforms-dynamic-surge-pricing',
+      excerpt: 'Verified fan queues and capped resale transfers gain backing after recent stadium sellouts.',
+      content:
+        '<h2>Keeping Live Music Accessible</h2><p>Fan coalitions petitioned consumer watchdogs to require all-in transparent prices from step one of checkout.</p>',
+      featuredImage: 'https://images.unsplash.com/photo-1470229722913-7c0e2dbbafd3?w=800&h=600&fit=crop&q=80',
+      categoryId: catMap.entertainment,
+      tags: ['concerts', 'music', 'tickets'],
+      status: 'Published',
+      views: 515,
+      pollId: concertPricingPoll._id,
+      createdAt: daysOffset(-3, 18, 0),
+    },
+    {
+      title: 'Regional Dubbed Web Originals Outperform Imported Sitcoms in Smaller Towns',
+      slug: 'regional-dubbed-web-originals-smaller-towns',
+      excerpt: 'Localized voice acting and cultural idioms drive binge completions on mobile plans.',
+      content:
+        '<h2>Voice Localization as Growth Engine</h2><p>Streaming executives now budget multi-language writers rooms at script stage rather than post-production.</p>',
+      featuredImage: 'https://images.unsplash.com/photo-1522869635100-9f4c5e86aa37?w=800&h=600&fit=crop&q=80',
+      categoryId: catMap.entertainment,
+      tags: ['streaming', 'regional', 'series'],
+      status: 'Published',
+      views: 430,
+      pollId: dubbedOriginalsPoll._id,
+      createdAt: daysOffset(-5, 19, 30),
+    },
+    {
+      title: 'Lossless Audio Tiers & Vinyl Pressings Spark Revival in Album-Length Listening',
+      slug: 'lossless-audio-vinyl-pressings-album-revival',
+      excerpt: 'Younger listeners increasingly queue full concept records over algorithmic shuffle.',
+      content:
+        '<h2>Beyond 30-Second Clips</h2><p>Independent record stores reported three consecutive years of double-digit weekend footfall growth.</p>',
+      featuredImage: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=800&h=600&fit=crop&q=80',
+      categoryId: catMap.entertainment,
+      tags: ['music', 'vinyl', 'culture'],
+      status: 'Published',
+      views: 360,
+      pollId: vinylRevivalPoll._id,
+      createdAt: daysOffset(-6, 20, 0),
+    },
+    // Extra News Articles (+4)
+    {
+      title: 'Tech & Design Firms Publish Results From 6-Month 4-Day Workweek Trials',
+      slug: '4-day-workweek-trial-results-productivity',
+      excerpt: 'Lower attrition and trimmed status meetings offset shorter office hours across 35 companies.',
+      content:
+        '<h2>Rethinking Weekly Output</h2><p>Managers noted customer-support teams needed staggered Monday/Friday rosters, while product teams hit sprint targets reliably.</p>',
+      featuredImage: 'https://images.unsplash.com/photo-1497366216548-37526070297c?w=800&h=600&fit=crop&q=80',
+      categoryId: catMap.news,
+      tags: ['workplace', 'economy', 'policy'],
+      status: 'Published',
+      views: 620,
+      pollId: workweekPoll._id,
+      createdAt: daysOffset(-2, 10, 30),
+    },
+    {
+      title: 'Water-Stressed Metros Weigh Mandatory Greywater Recycling in Commercial Towers',
+      slug: 'commercial-towers-greywater-recycling-mandate',
+      excerpt: 'On-site membrane treatment could cut fresh municipal water draw by 35% in IT parks.',
+      content:
+        '<h2>Closing the Urban Water Loop</h2><p>Hydrologists emphasized that dual-plumbing systems installed during construction cost a fraction of retrofits.</p>',
+      featuredImage: 'https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?w=800&h=600&fit=crop&q=80',
+      categoryId: catMap.news,
+      tags: ['water', 'sustainability', 'cities'],
+      status: 'Published',
+      views: 495,
+      pollId: greywaterPoll._id,
+      createdAt: daysOffset(-3, 12, 0),
+    },
+    {
+      title: 'Inland River Barges Trim Cement & Grain Freight Emissions by 40% in Corridor Test',
+      slug: 'inland-river-barges-freight-emissions-test',
+      excerpt: 'Solar-assisted feeder vessels link agricultural mandis directly to coastal container ports.',
+      content:
+        '<h2>Shifting Bulk Cargo Off Congested Highways</h2><p>Logistics planners highlighted reliable year-round dredging as key to commercial schedule confidence.</p>',
+      featuredImage: 'https://images.unsplash.com/photo-1505832018823-50331d70d237?w=800&h=600&fit=crop&q=80',
+      categoryId: catMap.news,
+      tags: ['logistics', 'climate', 'freight'],
+      status: 'Published',
+      views: 410,
+      pollId: inlandBargePoll._id,
+      createdAt: daysOffset(-5, 13, 45),
+    },
+    {
+      title: 'Neighborhood Rooftop Solar Co-Ops Let Apartment Renters Earn Clean Power Credits',
+      slug: 'neighborhood-rooftop-solar-coops-renters',
+      excerpt: 'Virtual net-metering reforms let multi-family residents subscribe to shared community arrays.',
+      content:
+        '<h2>Clean Power Beyond Single-Family Roofs</h2><p>Early resident associations trimmed monthly elevator and corridor lighting bills by nearly half.</p>',
+      featuredImage: 'https://images.unsplash.com/photo-1497435334941-8c899ee9e8e9?w=800&h=600&fit=crop&q=80',
+      categoryId: catMap.news,
+      tags: ['solar', 'community', 'energy'],
+      status: 'Published',
+      views: 385,
+      pollId: solarCoopPoll._id,
+      createdAt: daysOffset(-6, 15, 15),
     },
   ]);
 
@@ -1223,6 +1880,160 @@ async function seed() {
     { userIdx: 10, optIdx: 0, day: 0, hour: 12 },
   ]);
 
+  // Seed timelines for the 10 additional category polls
+  await seedPollTimeline(iplImpactPoll, [
+    { userIdx: 0, optIdx: 0, day: -5, hour: 11 },
+    { userIdx: 1, optIdx: 2, day: -5, hour: 14 },
+    { userIdx: 2, optIdx: 0, day: -4, hour: 12 },
+    { userIdx: 3, optIdx: 2, day: -4, hour: 17 },
+    { userIdx: 4, optIdx: 1, day: -3, hour: 13 },
+    { userIdx: 5, optIdx: 2, day: -3, hour: 19 },
+    { userIdx: 6, optIdx: 0, day: -2, hour: 11 },
+    { userIdx: 1, optIdx: 1, day: -2, hour: 16, reason: 'Works well when restricted to chases' },
+    { userIdx: 7, optIdx: 2, day: -1, hour: 12 },
+    { userIdx: 8, optIdx: 0, day: -1, hour: 18 },
+    { userIdx: 9, optIdx: 2, day: 0, hour: 9 },
+    { userIdx: 10, optIdx: 0, day: 0, hour: 11 },
+  ]);
+
+  await seedPollTimeline(wtcFinalPoll, [
+    { userIdx: 1, optIdx: 0, day: -6, hour: 10 },
+    { userIdx: 2, optIdx: 0, day: -5, hour: 15 },
+    { userIdx: 3, optIdx: 1, day: -4, hour: 11 },
+    { userIdx: 4, optIdx: 0, day: -4, hour: 17 },
+    { userIdx: 5, optIdx: 2, day: -3, hour: 13 },
+    { userIdx: 6, optIdx: 0, day: -2, hour: 12 },
+    { userIdx: 7, optIdx: 1, day: -2, hour: 16 },
+    { userIdx: 8, optIdx: 0, day: -1, hour: 14 },
+    { userIdx: 3, optIdx: 0, day: -1, hour: 18, reason: 'Three matches prevent weather deciding the title' },
+    { userIdx: 9, optIdx: 0, day: 0, hour: 10 },
+    { userIdx: 10, optIdx: 2, day: 0, hour: 12 },
+  ]);
+
+  await seedPollTimeline(rightToRepairPoll, [
+    { userIdx: 0, optIdx: 0, day: -5, hour: 10 },
+    { userIdx: 1, optIdx: 0, day: -4, hour: 13 },
+    { userIdx: 2, optIdx: 1, day: -4, hour: 17 },
+    { userIdx: 3, optIdx: 0, day: -3, hour: 12 },
+    { userIdx: 4, optIdx: 0, day: -3, hour: 18 },
+    { userIdx: 5, optIdx: 2, day: -2, hour: 11 },
+    { userIdx: 6, optIdx: 0, day: -2, hour: 15 },
+    { userIdx: 7, optIdx: 1, day: -1, hour: 14 },
+    { userIdx: 8, optIdx: 0, day: -1, hour: 19 },
+    { userIdx: 5, optIdx: 1, day: 0, hour: 9, reason: 'IP68 clip-on brackets make it feasible' },
+    { userIdx: 9, optIdx: 0, day: 0, hour: 11 },
+  ]);
+
+  await seedPollTimeline(fiberVsSatPoll, [
+    { userIdx: 1, optIdx: 1, day: -5, hour: 11 },
+    { userIdx: 2, optIdx: 0, day: -4, hour: 14 },
+    { userIdx: 3, optIdx: 0, day: -4, hour: 18 },
+    { userIdx: 4, optIdx: 2, day: -3, hour: 12 },
+    { userIdx: 5, optIdx: 1, day: -3, hour: 16 },
+    { userIdx: 6, optIdx: 0, day: -2, hour: 13 },
+    { userIdx: 7, optIdx: 1, day: -1, hour: 11 },
+    { userIdx: 8, optIdx: 0, day: -1, hour: 17 },
+    { userIdx: 4, optIdx: 0, day: 0, hour: 10, reason: 'Terrain delays fiber trenching in hills' },
+    { userIdx: 9, optIdx: 1, day: 0, hour: 12 },
+  ]);
+
+  await seedPollTimeline(remoteVotingPoll, [
+    { userIdx: 0, optIdx: 0, day: -5, hour: 10 },
+    { userIdx: 1, optIdx: 1, day: -4, hour: 12 },
+    { userIdx: 2, optIdx: 0, day: -4, hour: 16 },
+    { userIdx: 3, optIdx: 2, day: -3, hour: 11 },
+    { userIdx: 4, optIdx: 0, day: -3, hour: 17 },
+    { userIdx: 5, optIdx: 0, day: -2, hour: 13 },
+    { userIdx: 6, optIdx: 1, day: -1, hour: 12 },
+    { userIdx: 7, optIdx: 0, day: -1, hour: 18 },
+    { userIdx: 8, optIdx: 2, day: 0, hour: 9 },
+    { userIdx: 9, optIdx: 0, day: 0, hour: 11 },
+    { userIdx: 10, optIdx: 0, day: 0, hour: 13 },
+  ]);
+
+  await seedPollTimeline(housingZoningPoll, [
+    { userIdx: 1, optIdx: 1, day: -6, hour: 11 },
+    { userIdx: 2, optIdx: 0, day: -5, hour: 14 },
+    { userIdx: 3, optIdx: 1, day: -4, hour: 12 },
+    { userIdx: 4, optIdx: 2, day: -4, hour: 16 },
+    { userIdx: 5, optIdx: 0, day: -3, hour: 13 },
+    { userIdx: 6, optIdx: 1, day: -2, hour: 15 },
+    { userIdx: 7, optIdx: 0, day: -2, hour: 18 },
+    { userIdx: 8, optIdx: 1, day: -1, hour: 11 },
+    { userIdx: 9, optIdx: 1, day: 0, hour: 10 },
+    { userIdx: 10, optIdx: 0, day: 0, hour: 12 },
+  ]);
+
+  await seedPollTimeline(theatricalWindowPoll, [
+    { userIdx: 0, optIdx: 0, day: -5, hour: 12 },
+    { userIdx: 1, optIdx: 0, day: -4, hour: 15 },
+    { userIdx: 2, optIdx: 1, day: -4, hour: 19 },
+    { userIdx: 3, optIdx: 0, day: -3, hour: 14 },
+    { userIdx: 4, optIdx: 2, day: -2, hour: 16 },
+    { userIdx: 5, optIdx: 0, day: -2, hour: 20 },
+    { userIdx: 6, optIdx: 1, day: -1, hour: 13 },
+    { userIdx: 7, optIdx: 0, day: -1, hour: 17 },
+    { userIdx: 8, optIdx: 1, day: 0, hour: 11 },
+    { userIdx: 9, optIdx: 0, day: 0, hour: 12 },
+  ]);
+
+  await seedPollTimeline(concertPricingPoll, [
+    { userIdx: 1, optIdx: 0, day: -5, hour: 11 },
+    { userIdx: 2, optIdx: 0, day: -4, hour: 14 },
+    { userIdx: 3, optIdx: 0, day: -4, hour: 18 },
+    { userIdx: 4, optIdx: 1, day: -3, hour: 13 },
+    { userIdx: 5, optIdx: 0, day: -2, hour: 15 },
+    { userIdx: 6, optIdx: 2, day: -2, hour: 19 },
+    { userIdx: 7, optIdx: 0, day: -1, hour: 12 },
+    { userIdx: 8, optIdx: 0, day: -1, hour: 17 },
+    { userIdx: 9, optIdx: 1, day: 0, hour: 10 },
+    { userIdx: 10, optIdx: 0, day: 0, hour: 12 },
+  ]);
+
+  await seedPollTimeline(workweekPoll, [
+    { userIdx: 0, optIdx: 0, day: -5, hour: 10 },
+    { userIdx: 1, optIdx: 1, day: -4, hour: 13 },
+    { userIdx: 2, optIdx: 0, day: -4, hour: 17 },
+    { userIdx: 3, optIdx: 0, day: -3, hour: 12 },
+    { userIdx: 4, optIdx: 2, day: -3, hour: 16 },
+    { userIdx: 5, optIdx: 1, day: -2, hour: 11 },
+    { userIdx: 6, optIdx: 0, day: -2, hour: 15 },
+    { userIdx: 7, optIdx: 0, day: -1, hour: 13 },
+    { userIdx: 1, optIdx: 0, day: -1, hour: 18, reason: '35-company trial showed lower attrition' },
+    { userIdx: 8, optIdx: 1, day: 0, hour: 10 },
+    { userIdx: 9, optIdx: 0, day: 0, hour: 12 },
+  ]);
+
+  await seedPollTimeline(greywaterPoll, [
+    { userIdx: 1, optIdx: 0, day: -6, hour: 10 },
+    { userIdx: 2, optIdx: 0, day: -5, hour: 14 },
+    { userIdx: 3, optIdx: 1, day: -4, hour: 12 },
+    { userIdx: 4, optIdx: 0, day: -4, hour: 17 },
+    { userIdx: 5, optIdx: 0, day: -3, hour: 13 },
+    { userIdx: 6, optIdx: 2, day: -2, hour: 15 },
+    { userIdx: 7, optIdx: 0, day: -2, hour: 18 },
+    { userIdx: 8, optIdx: 0, day: -1, hour: 11 },
+    { userIdx: 9, optIdx: 1, day: 0, hour: 10 },
+    { userIdx: 10, optIdx: 0, day: 0, hour: 12 },
+  ]);
+
+  // Seed multi-day votes for all 21 dedicated 1-to-1 polls
+  for (const [pIdx, extraPoll] of extraDedicatedPolls.entries()) {
+    const startUser = (pIdx * 2) % 14;
+    await seedPollTimeline(extraPoll, [
+      { userIdx: startUser, optIdx: 0, day: -5, hour: 11 },
+      { userIdx: (startUser + 1) % 24, optIdx: 1, day: -4, hour: 13 },
+      { userIdx: (startUser + 2) % 24, optIdx: 0, day: -4, hour: 17 },
+      { userIdx: (startUser + 3) % 24, optIdx: 2, day: -3, hour: 12 },
+      { userIdx: (startUser + 4) % 24, optIdx: 0, day: -2, hour: 14 },
+      { userIdx: (startUser + 5) % 24, optIdx: 1, day: -2, hour: 18 },
+      { userIdx: (startUser + 1) % 24, optIdx: 0, day: -1, hour: 12, reason: 'Updated my pick after reading the details' },
+      { userIdx: (startUser + 6) % 24, optIdx: 0, day: -1, hour: 16 },
+      { userIdx: (startUser + 7) % 24, optIdx: 0, day: 0, hour: 10 },
+      { userIdx: (startUser + 8) % 24, optIdx: 1, day: 0, hour: 12 },
+    ]);
+  }
+
   // 8. Comments (Active + Switched-Vote Indicators + Moderated Samples)
   const comments = await Comment.insertMany([
     {
@@ -1391,7 +2202,7 @@ async function seed() {
     categories: categories.length,
     users: users.length,
     events: events.length,
-    polls: 11,
+    polls: 21 + extraDedicatedPolls.length,
     articles: articles.length,
     comments: comments.length,
   });
