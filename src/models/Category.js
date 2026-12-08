@@ -21,6 +21,12 @@ const categorySchema = new mongoose.Schema(
       default: '',
       maxlength: 280,
     },
+    icon: {
+      type: String,
+      trim: true,
+      default: '',
+      maxlength: 500,
+    },
     order: {
       type: Number,
       default: 0,

@@ -14,12 +14,19 @@ import moderationRouter from './routes/moderation.js';
 import authRouter from './routes/auth.js';
 import sponsorshipsRouter from './routes/sponsorships.js';
 import siteConfigRouter from './routes/siteConfig.js';
+import eventMarkersRouter from './routes/eventMarkers.js';
+import adminUsersRouter from './routes/adminUsers.js';
+import analyticsRouter from './routes/analytics.js';
+import shareRouter from './routes/share.js';
 
 import Category from './models/Category.js';
 import Article from './models/Article.js';
 import Poll from './models/Poll.js';
 import Vote from './models/Vote.js';
 import Event from './models/Event.js';
+import User from './models/User.js';
+import { hashPassword } from './utils/auth.js';
+import { ALL_PERMISSIONS } from './routes/adminUsers.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -61,6 +68,10 @@ app.use('/api/moderation', moderationRouter);
 app.use('/api/auth', authRouter);
 app.use('/api/sponsorships', sponsorshipsRouter);
 app.use('/api/site-config', siteConfigRouter);
+app.use('/api/event-markers', eventMarkersRouter);
+app.use('/api/admin-users', adminUsersRouter);
+app.use('/api/analytics', analyticsRouter);
+app.use('/api/share', shareRouter);
 
 // Error handler
 app.use((err, req, res, next) => {
@@ -78,10 +89,40 @@ app.use((err, req, res, next) => {
   res.status(err.status || 500).json({ error: err.message || 'Internal server error' });
 });
 
+async function ensureDefaultSuperAdmin() {
+  const exists = await User.exists({ $or: [{ isSuperAdmin: true }, { role: 'super_admin' }] });
+  if (exists) return;
+  const email = (process.env.SUPER_ADMIN_EMAIL || 'superadmin@publicsays.com').trim().toLowerCase();
+  const password = process.env.SUPER_ADMIN_PASSWORD || 'SuperAdmin@123';
+  const existingUser = await User.findOne({ email });
+  if (existingUser) {
+    existingUser.role = 'super_admin';
+    existingUser.isSuperAdmin = true;
+    existingUser.permissions = ALL_PERMISSIONS;
+    existingUser.isActive = true;
+    if (!existingUser.passwordHash) existingUser.passwordHash = hashPassword(password);
+    await existingUser.save();
+  } else {
+    await User.create({
+      name: 'Super Admin',
+      email,
+      authProvider: 'email',
+      passwordHash: hashPassword(password),
+      role: 'super_admin',
+      isSuperAdmin: true,
+      permissions: ALL_PERMISSIONS,
+      isVerified: true,
+      isActive: true,
+    });
+  }
+  console.log(`Default Super Admin ready: ${email}`);
+}
+
 mongoose
   .connect(MONGO_URI)
-  .then(() => {
+  .then(async () => {
     console.log('Connected to MongoDB:', MONGO_URI);
+    await ensureDefaultSuperAdmin().catch((err) => console.error('Super Admin seed error:', err));
     app.listen(PORT, () => {
       console.log(`Server running on http://localhost:${PORT}`);
     });

@@ -64,6 +64,7 @@ function buildPollPayload(body) {
     correctAnswerConfig = {},
     eventId = null,
     eventIds = [],
+    markerId = null,
   } = body;
 
   const cleanOptions = options
@@ -147,6 +148,7 @@ function buildPollPayload(body) {
     },
     eventIds: cleanEventIds,
     eventId: cleanEventIds[0] || null,
+    markerId: markerId && mongoose.Types.ObjectId.isValid(markerId) ? new mongoose.Types.ObjectId(markerId) : null,
   };
 }
 
@@ -223,8 +225,17 @@ router.get('/', async (req, res, next) => {
     const total = await Poll.countDocuments(filter);
 
     let query = Poll.find(filter)
-      .populate('eventIds', 'name slug eventDate categoryIds')
-      .populate('eventId', 'name slug eventDate categoryIds')
+      .populate({
+        path: 'eventIds',
+        select: 'name slug eventDate categoryIds markerId',
+        populate: { path: 'markerId', select: 'name slug color description' },
+      })
+      .populate({
+        path: 'eventId',
+        select: 'name slug eventDate categoryIds markerId',
+        populate: { path: 'markerId', select: 'name slug color description' },
+      })
+      .populate('markerId', 'name slug color description')
       .sort({ createdAt: -1 });
 
     if (pagination) {
@@ -671,8 +682,17 @@ router.get('/:id/analytics', optionalAuth, async (req, res, next) => {
 router.get('/:id', optionalAuth, async (req, res, next) => {
   try {
     const poll = await Poll.findById(req.params.id)
-      .populate('eventIds', 'name slug eventDate categoryIds')
-      .populate('eventId', 'name slug eventDate categoryIds')
+      .populate({
+        path: 'eventIds',
+        select: 'name slug eventDate categoryIds markerId',
+        populate: { path: 'markerId', select: 'name slug color description' },
+      })
+      .populate({
+        path: 'eventId',
+        select: 'name slug eventDate categoryIds markerId',
+        populate: { path: 'markerId', select: 'name slug color description' },
+      })
+      .populate('markerId', 'name slug color description')
       .lean();
     if (!poll) {
       return res.status(404).json({ error: 'Poll not found' });
@@ -695,8 +715,17 @@ router.get('/:id', optionalAuth, async (req, res, next) => {
 router.post('/:id/vote', requireAuth, async (req, res, next) => {
   try {
     const poll = await Poll.findById(req.params.id)
-      .populate('eventIds', 'name slug eventDate categoryIds')
-      .populate('eventId', 'name slug eventDate categoryIds')
+      .populate({
+        path: 'eventIds',
+        select: 'name slug eventDate categoryIds markerId',
+        populate: { path: 'markerId', select: 'name slug color description' },
+      })
+      .populate({
+        path: 'eventId',
+        select: 'name slug eventDate categoryIds markerId',
+        populate: { path: 'markerId', select: 'name slug color description' },
+      })
+      .populate('markerId', 'name slug color description')
       .lean();
     if (!poll) {
       return res.status(404).json({ error: 'Poll not found' });

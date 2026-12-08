@@ -69,6 +69,12 @@ const pollSchema = new mongoose.Schema(
       default: null,
       index: true,
     },
+    markerId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'EventMarker',
+      default: null,
+      index: true,
+    },
   },
   { timestamps: true }
 );

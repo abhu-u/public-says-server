@@ -86,7 +86,15 @@ router.get('/', optionalAuth, async (req, res, next) => {
 
     let query = Article.find(filter)
       .populate('categoryId', 'name slug')
-      .populate('pollId', 'question status options votingSettings correctAnswerConfig')
+      .populate({
+        path: 'pollId',
+        select: 'question status options votingSettings correctAnswerConfig markerId eventId eventIds',
+        populate: [
+          { path: 'markerId', select: 'name slug color description' },
+          { path: 'eventId', select: 'name slug markerId', populate: { path: 'markerId', select: 'name slug color description' } },
+        ],
+      })
+      .populate('markerId', 'name slug color description')
       .sort(sortObj);
 
     if (pagination) {
@@ -114,7 +122,15 @@ router.get('/by-slug/:slug', async (req, res, next) => {
       { new: true }
     )
       .populate('categoryId', 'name slug')
-      .populate('pollId', 'question status options votingSettings correctAnswerConfig')
+      .populate({
+        path: 'pollId',
+        select: 'question status options votingSettings correctAnswerConfig markerId eventId eventIds',
+        populate: [
+          { path: 'markerId', select: 'name slug color description' },
+          { path: 'eventId', select: 'name slug markerId', populate: { path: 'markerId', select: 'name slug color description' } },
+        ],
+      })
+      .populate('markerId', 'name slug color description')
       .lean();
 
     if (!article) {
@@ -149,7 +165,15 @@ router.get('/:id', async (req, res, next) => {
   try {
     const article = await Article.findById(req.params.id)
       .populate('categoryId', 'name slug')
-      .populate('pollId', 'question status options votingSettings correctAnswerConfig')
+      .populate({
+        path: 'pollId',
+        select: 'question status options votingSettings correctAnswerConfig markerId eventId',
+        populate: [
+          { path: 'markerId', select: 'name slug color description' },
+          { path: 'eventId', select: 'name slug markerId', populate: { path: 'markerId', select: 'name slug color description' } },
+        ],
+      })
+      .populate('markerId', 'name slug color description')
       .lean();
 
     if (!article) {
@@ -169,11 +193,14 @@ router.post('/', async (req, res, next) => {
       excerpt = '',
       content = '',
       featuredImage = '',
+      galleryImages = [],
+      youtubeUrl = '',
       categoryId,
       tags = [],
       status = 'Draft',
       scheduledAt = null,
       pollId = null,
+      markerId = null,
     } = req.body;
 
     if (!title || !title.trim()) {
@@ -206,19 +233,25 @@ router.post('/', async (req, res, next) => {
       excerpt: String(excerpt).trim(),
       content: sanitizeArticleBody(content),
       featuredImage: String(featuredImage || '').trim(),
+      galleryImages: Array.isArray(galleryImages)
+        ? galleryImages.map((u) => String(u || '').trim()).filter(Boolean)
+        : [],
+      youtubeUrl: String(youtubeUrl || '').trim(),
       categoryId,
       tags: normalizedTags,
       status,
       scheduledAt: status === 'Scheduled' && scheduledAt ? new Date(scheduledAt) : null,
       pollId: pollId || null,
+      markerId: markerId || null,
     });
 
-    const populated = await Article.findById(article._id)
+    const createdPopulated = await Article.findById(article._id)
       .populate('categoryId', 'name slug')
       .populate('pollId', 'question status options')
+      .populate('markerId', 'name slug color description')
       .lean();
 
-    res.status(201).json(populated);
+    res.status(201).json(createdPopulated);
   } catch (err) {
     next(err);
   }
@@ -237,11 +270,14 @@ router.put('/:id', async (req, res, next) => {
       excerpt,
       content,
       featuredImage,
+      galleryImages,
+      youtubeUrl,
       categoryId,
       tags,
       status,
       scheduledAt,
       pollId,
+      markerId,
     } = req.body;
 
     if (title !== undefined) {
@@ -257,6 +293,13 @@ router.put('/:id', async (req, res, next) => {
     if (excerpt !== undefined) article.excerpt = String(excerpt).trim();
     if (content !== undefined) article.content = sanitizeArticleBody(content);
     if (featuredImage !== undefined) article.featuredImage = String(featuredImage || '').trim();
+    if (galleryImages !== undefined) {
+      article.galleryImages = Array.isArray(galleryImages)
+        ? galleryImages.map((u) => String(u || '').trim()).filter(Boolean)
+        : [];
+    }
+    if (youtubeUrl !== undefined) article.youtubeUrl = String(youtubeUrl || '').trim();
+    if (markerId !== undefined) article.markerId = markerId || null;
 
     if (categoryId !== undefined) {
       const categoryExists = await Category.exists({ _id: categoryId });
@@ -294,12 +337,13 @@ router.put('/:id', async (req, res, next) => {
 
     await article.save();
 
-    const populated = await Article.findById(article._id)
+    const updatedPopulated = await Article.findById(article._id)
       .populate('categoryId', 'name slug')
       .populate('pollId', 'question status options')
+      .populate('markerId', 'name slug color description')
       .lean();
 
-    res.json(populated);
+    res.json(updatedPopulated);
   } catch (err) {
     next(err);
   }

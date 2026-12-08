@@ -23,8 +23,50 @@ const userSchema = new mongoose.Schema(
     },
     authProvider: {
       type: String,
-      enum: ['phone_otp', 'google', 'facebook', 'x'],
+      enum: ['phone_otp', 'google', 'facebook', 'x', 'linkedin', 'email'],
       default: 'phone_otp',
+    },
+    googleId: {
+      type: String,
+      trim: true,
+      sparse: true,
+      index: true,
+    },
+    avatarUrl: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    passwordHash: {
+      type: String,
+      default: '',
+    },
+    resetToken: {
+      type: String,
+      default: '',
+    },
+    resetTokenExpires: {
+      type: Date,
+      default: null,
+    },
+    role: {
+      type: String,
+      enum: ['user', 'moderator', 'editor', 'admin', 'super_admin'],
+      default: 'user',
+      index: true,
+    },
+    isSuperAdmin: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    permissions: {
+      type: [String],
+      default: [],
+    },
+    isActive: {
+      type: Boolean,
+      default: true,
     },
     isVerified: {
       type: Boolean,

@@ -129,6 +129,7 @@ router.get('/', async (req, res, next) => {
               .populate('categoryIds', 'name slug')
               .populate('pollIds', 'question status')
               .populate('pollId', 'question status')
+              .populate('markerId', 'name slug color description')
               .lean()
           : [];
       const byId = new Map(fetched.map((e) => [String(e._id), e]));
@@ -141,6 +142,7 @@ router.get('/', async (req, res, next) => {
         .populate('categoryIds', 'name slug')
         .populate('pollIds', 'question status')
         .populate('pollId', 'question status')
+        .populate('markerId', 'name slug color description')
         .sort(sortObj);
 
       if (pagination) {
@@ -201,8 +203,9 @@ router.get('/by-slug/:slug', optionalAuth, async (req, res, next) => {
   try {
     const ev = await Event.findOne({ slug: req.params.slug })
       .populate('categoryIds', 'name slug')
-      .populate('pollIds', 'question status options votingSettings correctAnswerConfig')
-      .populate('pollId', 'question status options votingSettings correctAnswerConfig')
+      .populate('pollIds', 'question status options votingSettings correctAnswerConfig markerId')
+      .populate('pollId', 'question status options votingSettings correctAnswerConfig markerId')
+      .populate('markerId', 'name slug color description')
       .lean();
 
     if (!ev) {
@@ -347,6 +350,7 @@ router.post('/', async (req, res, next) => {
     }
 
     const slug = await generateUniqueSlug(Event, name);
+    const markerId = req.body.markerId || null;
     const event = await Event.create({
       name: name.trim(),
       customTitle: String(customTitle || '').trim(),
@@ -359,12 +363,14 @@ router.post('/', async (req, res, next) => {
       categoryIds,
       pollIds,
       pollId: pollIds[0] || null,
+      markerId,
     });
 
     const populated = await Event.findById(event._id)
       .populate('categoryIds', 'name slug')
       .populate('pollIds', 'question status')
       .populate('pollId', 'question status')
+      .populate('markerId', 'name slug color description')
       .lean();
 
     res.status(201).json({ ...populated, polls: normalizeEventPolls(populated) });
@@ -424,12 +430,16 @@ router.put('/:id', async (req, res, next) => {
       event.pollIds = pollIds;
       event.pollId = pollIds[0] || null;
     }
+    if (req.body.markerId !== undefined) {
+      event.markerId = req.body.markerId || null;
+    }
 
     await event.save();
     const populated = await Event.findById(event._id)
       .populate('categoryIds', 'name slug')
       .populate('pollIds', 'question status')
       .populate('pollId', 'question status')
+      .populate('markerId', 'name slug color description')
       .lean();
 
     res.json({ ...populated, polls: normalizeEventPolls(populated) });

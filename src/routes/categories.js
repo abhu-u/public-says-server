@@ -67,7 +67,7 @@ router.get('/by-slug/:slug', async (req, res, next) => {
 // POST /api/categories - Create a category
 router.post('/', async (req, res, next) => {
   try {
-    const { name, description = '', isActive = true } = req.body;
+    const { name, description = '', icon = '', isActive = true } = req.body;
     if (!name || !name.trim()) {
       return res.status(400).json({ error: 'Category name is required' });
     }
@@ -80,6 +80,7 @@ router.post('/', async (req, res, next) => {
       name: name.trim(),
       slug,
       description: description.trim(),
+      icon: String(icon || '').trim(),
       order: nextOrder,
       isActive: Boolean(isActive),
     });
@@ -116,7 +117,7 @@ router.patch('/reorder', async (req, res, next) => {
 // PUT /api/categories/:id - Update category
 router.put('/:id', async (req, res, next) => {
   try {
-    const { name, description, isActive } = req.body;
+    const { name, description, icon, isActive } = req.body;
     const category = await Category.findById(req.params.id);
     if (!category) {
       return res.status(404).json({ error: 'Category not found' });
@@ -132,6 +133,7 @@ router.put('/:id', async (req, res, next) => {
       category.name = name.trim();
     }
     if (description !== undefined) category.description = String(description).trim();
+    if (icon !== undefined) category.icon = String(icon || '').trim();
     if (isActive !== undefined) category.isActive = Boolean(isActive);
 
     await category.save();
