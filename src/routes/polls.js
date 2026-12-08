@@ -5,6 +5,7 @@ import Article from '../models/Article.js';
 import Vote from '../models/Vote.js';
 import VoteEvent from '../models/VoteEvent.js';
 import Event from '../models/Event.js';
+import EventMarker from '../models/EventMarker.js';
 import { parsePagination, paginatedResponse } from '../utils/paginate.js';
 import { optionalAuth, requireAuth } from '../utils/auth.js';
 import {
@@ -395,35 +396,120 @@ router.get('/:id/analytics', optionalAuth, async (req, res, next) => {
       Article.find({ pollId: poll._id }).select('categoryId').lean(),
     ]);
 
-    const categoryIds = [
-      ...new Set(linkedArticles.map((a) => a.categoryId).filter(Boolean).map(String)),
-    ];
-    const eventOrClauses = [{ pollIds: poll._id }, { pollId: poll._id }];
     const directEventIds = [
       ...(Array.isArray(poll.eventIds) ? poll.eventIds : []),
       ...(poll.eventId ? [poll.eventId] : []),
     ].filter(Boolean);
-    if (directEventIds.length > 0) eventOrClauses.push({ _id: { $in: directEventIds } });
-    if (categoryIds.length > 0) eventOrClauses.push({ categoryIds: { $in: categoryIds } });
 
-    const relatedEvents = await Event.find({ $or: eventOrClauses })
-      .select('name customTitle slug eventDate endDate description heroImage')
-      .sort({ eventDate: 1 })
+    const linkedEventsQuery = [
+      { pollIds: poll._id },
+      { pollId: poll._id },
+      ...(directEventIds.length > 0 ? [{ _id: { $in: directEventIds } }] : []),
+    ];
+
+    const linkedEvents = await Event.find({ $or: linkedEventsQuery })
+      .select('_id categoryIds')
+      .lean();
+
+    const linkedEventIds = [
+      ...new Set([
+        ...directEventIds.map(String),
+        ...linkedEvents.map((ev) => String(ev._id)),
+      ]),
+    ];
+
+    const categoryIds = [
+      ...new Set([
+        ...linkedArticles.map((a) => a.categoryId).filter(Boolean).map(String),
+        ...linkedEvents.flatMap((ev) => ev.categoryIds || []).filter(Boolean).map(String),
+      ]),
+    ];
+
+    const markerOrClauses = [{ pollIds: poll._id }, { pollId: poll._id }];
+    if (categoryIds.length > 0) {
+      markerOrClauses.push(
+        { categoryIds: { $in: categoryIds } },
+        { categoryId: { $in: categoryIds } }
+      );
+    }
+    if (linkedEventIds.length > 0) {
+      markerOrClauses.push(
+        { eventIds: { $in: linkedEventIds } },
+        { eventId: { $in: linkedEventIds } }
+      );
+    }
+
+    const matchedMarkers = await EventMarker.find({ $or: markerOrClauses })
+      .populate('categoryIds', 'name slug')
+      .populate('categoryId', 'name slug')
+      .populate('eventIds', 'name customTitle slug')
+      .populate('eventId', 'name customTitle slug')
+      .sort({ markerDate: 1, createdAt: 1 })
       .lean();
 
     const toDateKey = (dt) => new Date(dt).toISOString().slice(0, 10);
+    const pollIdStr = String(poll._id);
+    const categoryIdSet = new Set(categoryIds);
+    const linkedEventIdSet = new Set(linkedEventIds);
 
-    const eventMarkers = relatedEvents.map((ev) => ({
-      _id: String(ev._id),
-      name: ev.name,
-      customTitle: ev.customTitle || '',
-      slug: ev.slug,
-      eventDate: ev.eventDate,
-      dateKey: toDateKey(ev.eventDate),
-      description: ev.description || '',
-      heroImage: ev.heroImage || '',
-      url: `/event/${ev.slug}`,
-    }));
+    const mergeUniqueRefs = (arrVal, singleVal) => {
+      const list = [];
+      const seen = new Set();
+      for (const item of arrVal || []) {
+        if (item && item._id && !seen.has(String(item._id))) {
+          seen.add(String(item._id));
+          list.push(item);
+        }
+      }
+      if (singleVal && singleVal._id && !seen.has(String(singleVal._id))) {
+        list.push(singleVal);
+      }
+      return list;
+    };
+
+    const eventMarkers = matchedMarkers.map((m) => {
+      const markerPollIds = new Set([
+        ...(Array.isArray(m.pollIds) ? m.pollIds.map(String) : []),
+        ...(m.pollId ? [String(m.pollId)] : []),
+      ]);
+      const markerCats = mergeUniqueRefs(m.categoryIds, m.categoryId);
+      const markerEvents = mergeUniqueRefs(m.eventIds, m.eventId);
+
+      const assignments = [];
+      if (markerPollIds.has(pollIdStr)) {
+        assignments.push({ type: 'poll', label: 'Poll' });
+      }
+      for (const cat of markerCats) {
+        if (categoryIdSet.has(String(cat._id))) {
+          assignments.push({ type: 'category', label: `Category: ${cat.name}` });
+        }
+      }
+      for (const ev of markerEvents) {
+        if (linkedEventIdSet.has(String(ev._id))) {
+          assignments.push({
+            type: 'event',
+            label: `Event: ${ev.customTitle || ev.name}`,
+            url: ev.slug ? `/event/${ev.slug}` : null,
+          });
+        }
+      }
+
+      const primary = assignments[0] || { type: m.targetType || 'poll', label: 'Poll', url: null };
+      const eventAssignment = assignments.find((a) => a.url);
+
+      return {
+        _id: String(m._id),
+        title: m.title,
+        description: m.description || '',
+        markerDate: m.markerDate,
+        dateKey: toDateKey(m.markerDate),
+        color: m.color || 'red',
+        targetType: primary.type,
+        targetLabel: primary.label,
+        url: eventAssignment?.url || null,
+        assignments,
+      };
+    });
 
     const eventsByDate = new Map();
     for (const ev of eventMarkers) {
@@ -787,6 +873,32 @@ router.post('/', async (req, res, next) => {
 
     const poll = await Poll.create(payload);
     await syncPollEvents(poll._id, payload.eventIds);
+
+    const rawMarkers = Array.isArray(req.body.eventMarkers) ? req.body.eventMarkers : [];
+    const VALID_COLORS = new Set(['red', 'blue', 'green']);
+    const markerDocs = rawMarkers
+      .filter((m) => m && m.title && String(m.title).trim() && m.markerDate)
+      .map((m) => {
+        const dt = new Date(m.markerDate);
+        if (Number.isNaN(dt.getTime())) return null;
+        return {
+          title: String(m.title).trim().slice(0, 160),
+          description: String(m.description || '').trim().slice(0, 1000),
+          markerDate: dt,
+          color: VALID_COLORS.has(m.color) ? m.color : 'red',
+          pollIds: [poll._id],
+          pollId: poll._id,
+          categoryIds: [],
+          eventIds: [],
+          targetType: 'poll',
+        };
+      })
+      .filter(Boolean);
+
+    if (markerDocs.length > 0) {
+      await EventMarker.insertMany(markerDocs);
+    }
+
     const linkedEvents =
       payload.eventIds.length > 0
         ? await Event.find({ _id: { $in: payload.eventIds } })
