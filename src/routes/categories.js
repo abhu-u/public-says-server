@@ -3,6 +3,7 @@ import Category from '../models/Category.js';
 import Article from '../models/Article.js';
 import { generateUniqueSlug } from '../utils/slugify.js';
 import { parsePagination, paginatedResponse } from '../utils/paginate.js';
+import { requireAdmin } from '../utils/adminAuth.js';
 
 const router = express.Router();
 
@@ -65,7 +66,7 @@ router.get('/by-slug/:slug', async (req, res, next) => {
 });
 
 // POST /api/categories - Create a category
-router.post('/', async (req, res, next) => {
+router.post('/', requireAdmin, async (req, res, next) => {
   try {
     const { name, description = '', isActive = true } = req.body;
     if (!name || !name.trim()) {
@@ -91,7 +92,7 @@ router.post('/', async (req, res, next) => {
 });
 
 // PATCH /api/categories/reorder - Update display priority order
-router.patch('/reorder', async (req, res, next) => {
+router.patch('/reorder', requireAdmin, async (req, res, next) => {
   try {
     const { orderedIds } = req.body;
     if (!Array.isArray(orderedIds) || orderedIds.length === 0) {
@@ -114,7 +115,7 @@ router.patch('/reorder', async (req, res, next) => {
 });
 
 // PUT /api/categories/:id - Update category
-router.put('/:id', async (req, res, next) => {
+router.put('/:id', requireAdmin, async (req, res, next) => {
   try {
     const { name, description, isActive } = req.body;
     const category = await Category.findById(req.params.id);
@@ -143,7 +144,7 @@ router.put('/:id', async (req, res, next) => {
 });
 
 // DELETE /api/categories/:id - Delete category
-router.delete('/:id', async (req, res, next) => {
+router.delete('/:id', requireAdmin, async (req, res, next) => {
   try {
     const category = await Category.findById(req.params.id);
     if (!category) {

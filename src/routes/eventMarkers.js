@@ -4,6 +4,7 @@ import EventMarker from '../models/EventMarker.js';
 import Poll from '../models/Poll.js';
 import Category from '../models/Category.js';
 import Event from '../models/Event.js';
+import { requireAdmin } from '../utils/adminAuth.js';
 
 const router = express.Router();
 
@@ -119,7 +120,7 @@ router.get('/', async (req, res, next) => {
 });
 
 // POST /api/event-markers - Create event marker
-router.post('/', async (req, res, next) => {
+router.post('/', requireAdmin, async (req, res, next) => {
   try {
     const { title, description = '', markerDate, color = 'red', targetType } = req.body;
 
@@ -193,7 +194,7 @@ router.post('/', async (req, res, next) => {
 });
 
 // PUT /api/event-markers/:id - Update event marker
-router.put('/:id', async (req, res, next) => {
+router.put('/:id', requireAdmin, async (req, res, next) => {
   try {
     const marker = await EventMarker.findById(req.params.id);
     if (!marker) {
@@ -290,7 +291,7 @@ router.put('/:id', async (req, res, next) => {
 });
 
 // DELETE /api/event-markers/:id - Delete event marker
-router.delete('/:id', async (req, res, next) => {
+router.delete('/:id', requireAdmin, async (req, res, next) => {
   try {
     const deleted = await EventMarker.findByIdAndDelete(req.params.id);
     if (!deleted) {

@@ -6,8 +6,10 @@ import Vote from '../models/Vote.js';
 import VoteEvent from '../models/VoteEvent.js';
 import Event from '../models/Event.js';
 import EventMarker from '../models/EventMarker.js';
+import User from '../models/User.js';
 import { parsePagination, paginatedResponse } from '../utils/paginate.js';
 import { optionalAuth, requireAuth } from '../utils/auth.js';
+import { optionalAdminAuth, requireAdmin } from '../utils/adminAuth.js';
 import {
   computeChartsVisible,
   computeResultsVisible,
@@ -364,15 +366,271 @@ async function buildSinglePollResponse(poll, { isAdmin = false, user = null, vot
   };
 }
 
+function aggregateDemographicDimension(records, getLabel, pollOptions, orderList = null) {
+  const buckets = new Map();
+  let knownTotal = 0;
+
+  for (const rec of records) {
+    const rawLabel = getLabel(rec);
+    const trimmed = typeof rawLabel === 'string' ? rawLabel.trim() : '';
+    if (!trimmed) continue;
+
+    const key = orderList ? trimmed : trimmed.toLowerCase();
+    if (!buckets.has(key)) {
+      buckets.set(key, {
+        label: trimmed,
+        total: 0,
+        counts: new Map(pollOptions.map((o) => [String(o._id), 0])),
+      });
+    }
+    const bucket = buckets.get(key);
+    if (!bucket.counts.has(rec.optionId)) continue;
+    bucket.total += 1;
+    knownTotal += 1;
+    bucket.counts.set(rec.optionId, (bucket.counts.get(rec.optionId) || 0) + 1);
+  }
+
+  const orderIdx = orderList ? new Map(orderList.map((v, i) => [v, i])) : null;
+  const rows = [...buckets.values()].map((b) => {
+    let topOptionId = null;
+    let topOptionText = '';
+    let topCount = -1;
+
+    const breakdown = pollOptions.map((o) => {
+      const oid = String(o._id);
+      const count = b.counts.get(oid) || 0;
+      const pct = b.total > 0 ? Math.round((count / b.total) * 100) : 0;
+      if (count > topCount) {
+        topCount = count;
+        topOptionId = oid;
+        topOptionText = o.text;
+      }
+      return { optionId: oid, text: o.text, count, pct };
+    });
+
+    return {
+      label: b.label,
+      total: b.total,
+      sharePct: knownTotal > 0 ? Math.round((b.total / knownTotal) * 100) : 0,
+      topOptionId,
+      topOptionText,
+      topOptionPct: b.total > 0 && topCount > 0 ? Math.round((topCount / b.total) * 100) : 0,
+      breakdown,
+    };
+  });
+
+  rows.sort((a, b) => {
+    if (orderIdx) {
+      const ia = orderIdx.has(a.label) ? orderIdx.get(a.label) : 999;
+      const ib = orderIdx.has(b.label) ? orderIdx.get(b.label) : 999;
+      if (ia !== ib) return ia - ib;
+    }
+    return b.total - a.total;
+  });
+
+  return { knownTotal, rows };
+}
+
+function buildPollFacts({
+  optionsSummary,
+  finalTotal,
+  timeline,
+  crowdSummary,
+  switchPairs,
+  locations,
+  ageGroups,
+  genders,
+}) {
+  const facts = [];
+  if (finalTotal <= 0) return facts;
+
+  // 1. Margin & Leader Signal
+  const rankedOpts = [...optionsSummary].sort((a, b) => b.currentVotes - a.currentVotes);
+  if (rankedOpts.length >= 2) {
+    const [first, second] = rankedOpts;
+    const gap = first.currentPct - second.currentPct;
+    if (gap <= 5) {
+      facts.push({
+        id: 'margin',
+        tag: 'Close Race',
+        title: `Neck-and-neck at ${first.currentPct}% vs ${second.currentPct}%`,
+        detail: `Only ${gap} percentage point${gap === 1 ? '' : 's'} separate "${first.text}" and "${second.text}".`,
+        tone: 'pink',
+      });
+    } else if (gap >= 25) {
+      facts.push({
+        id: 'margin',
+        tag: 'Consensus',
+        title: `"${first.text}" commands a ${gap}-pt lead`,
+        detail: `${first.currentPct}% of all voters (${first.currentVotes}) back the leading choice over "${second.text}" (${second.currentPct}%).`,
+        tone: 'brand',
+      });
+    } else {
+      facts.push({
+        id: 'margin',
+        tag: 'Lead Margin',
+        title: `"${first.text}" leads by ${gap} pts`,
+        detail: `Holding ${first.currentPct}% (${first.currentVotes} votes) ahead of "${second.text}" at ${second.currentPct}%.`,
+        tone: 'brand',
+      });
+    }
+  }
+
+  // 2. Conviction & Mind-Changes
+  const convictionPct =
+    crowdSummary.totalUniqueVoters > 0
+      ? Math.max(
+          0,
+          Math.round(
+            ((crowdSummary.totalUniqueVoters - crowdSummary.switchersTotal) /
+              crowdSummary.totalUniqueVoters) *
+              100
+          )
+        )
+      : 100;
+  if (switchPairs.length > 0) {
+    const topFlow = switchPairs[0];
+    facts.push({
+      id: 'conviction',
+      tag: 'Mind Changes',
+      title: `${convictionPct}% stuck with their first pick`,
+      detail: `${crowdSummary.switchersTotal} voter${crowdSummary.switchersTotal === 1 ? '' : 's'} switched choices—most commonly from "${topFlow.fromText}" to "${topFlow.toText}" (${topFlow.count}).`,
+      tone: 'navy',
+    });
+  } else {
+    facts.push({
+      id: 'conviction',
+      tag: 'Voter Conviction',
+      title: '100% locked-in sentiment so far',
+      detail: `All ${crowdSummary.totalUniqueVoters} voters have kept their original choice without switching.`,
+      tone: 'navy',
+    });
+  }
+
+  // 3. Regional Divergence or Top Hub
+  if (locations.rows.length >= 2) {
+    const [topLoc, secondLoc] = locations.rows;
+    if (topLoc.topOptionId && secondLoc.topOptionId && topLoc.topOptionId !== secondLoc.topOptionId) {
+      facts.push({
+        id: 'region-split',
+        tag: 'Regional Split',
+        title: `${topLoc.label} & ${secondLoc.label} disagree`,
+        detail: `${topLoc.label} favors "${topLoc.topOptionText}" (${topLoc.topOptionPct}%), while ${secondLoc.label} leans "${secondLoc.topOptionText}" (${secondLoc.topOptionPct}%).`,
+        tone: 'pink',
+      });
+    } else {
+      facts.push({
+        id: 'region-hub',
+        tag: 'Top Region',
+        title: `${topLoc.label} leads participation (${topLoc.sharePct}%)`,
+        detail: `${topLoc.total} votes across ${locations.rows.length} region${locations.rows.length === 1 ? '' : 's'}, with ${topLoc.topOptionPct}% backing "${topLoc.topOptionText}".`,
+        tone: 'navy',
+      });
+    }
+  } else if (locations.rows.length === 1) {
+    const onlyLoc = locations.rows[0];
+    facts.push({
+      id: 'region-hub',
+      tag: 'Regional Pulse',
+      title: `${onlyLoc.label} leans ${onlyLoc.topOptionPct}% "${onlyLoc.topOptionText}"`,
+      detail: `${onlyLoc.total} location-tagged vote${onlyLoc.total === 1 ? '' : 's'} recorded from ${onlyLoc.label}.`,
+      tone: 'navy',
+    });
+  }
+
+  // 4. Generational Lens (Age Group divergence or largest cohort)
+  if (ageGroups.rows.length >= 2) {
+    const sortedAge = [...ageGroups.rows].sort((a, b) => b.total - a.total);
+    const largestAge = sortedAge[0];
+    const leadOptId = rankedOpts[0]?._id;
+    let minAge = null;
+    let maxAge = null;
+    let maxSpread = -1;
+
+    if (leadOptId) {
+      for (const a of ageGroups.rows) {
+        if (a.total < 2) continue;
+        const pct = a.breakdown.find((x) => x.optionId === leadOptId)?.pct ?? 0;
+        if (!minAge || pct < minAge.pct) minAge = { ...a, pct };
+        if (!maxAge || pct > maxAge.pct) maxAge = { ...a, pct };
+      }
+      if (minAge && maxAge) maxSpread = maxAge.pct - minAge.pct;
+    }
+
+    if (maxSpread >= 15 && minAge.label !== maxAge.label) {
+      facts.push({
+        id: 'age-split',
+        tag: 'Generational Gap',
+        title: `${maxSpread}-pt swing between ${maxAge.label} & ${minAge.label}`,
+        detail: `"${rankedOpts[0].text}" wins ${maxAge.pct}% among ages ${maxAge.label} vs. ${minAge.pct}% among ages ${minAge.label}.`,
+        tone: 'brand',
+      });
+    } else {
+      facts.push({
+        id: 'age-top',
+        tag: 'Largest Cohort',
+        title: `Ages ${largestAge.label} drive ${largestAge.sharePct}% of votes`,
+        detail: `${largestAge.topOptionPct}% of voters aged ${largestAge.label} picked "${largestAge.topOptionText}".`,
+        tone: 'brand',
+      });
+    }
+  }
+
+  // 5. Peak Turnout Day
+  const activeDays = (timeline || []).filter((d) => d.newVoters > 0);
+  if (activeDays.length > 0) {
+    const peakDay = activeDays.reduce((best, d) => (d.newVoters > best.newVoters ? d : best), activeDays[0]);
+    const peakDateLabel = new Date(`${peakDay.date}T00:00:00Z`).toLocaleDateString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      timeZone: 'UTC',
+    });
+    const evSuffix =
+      peakDay.events?.length > 0 ? ` alongside "${peakDay.events[0].title}"` : '';
+    facts.push({
+      id: 'peak-day',
+      tag: 'Peak Momentum',
+      title: `${peakDay.newVoters} new votes on ${peakDateLabel}`,
+      detail: `Highest single-day turnout in this poll${evSuffix}.`,
+      tone: 'navy',
+    });
+  }
+
+  // 6. Gender alignment / divergence (when >= 2 groups with >= 2 votes)
+  const substantialGenders = genders.rows.filter((g) => g.total >= 2);
+  if (substantialGenders.length >= 2 && rankedOpts[0]?._id) {
+    const leadId = rankedOpts[0]._id;
+    const withLead = substantialGenders.map((g) => ({
+      ...g,
+      leadPct: g.breakdown.find((b) => b.optionId === leadId)?.pct ?? 0,
+    }));
+    withLead.sort((a, b) => b.leadPct - a.leadPct);
+    const topG = withLead[0];
+    const lowG = withLead[withLead.length - 1];
+    const diff = topG.leadPct - lowG.leadPct;
+    if (diff >= 12) {
+      facts.push({
+        id: 'gender-gap',
+        tag: 'Gender Lens',
+        title: `${topG.label} vs. ${lowG.label}: ${diff}-pt difference`,
+        detail: `"${rankedOpts[0].text}" draws ${topG.leadPct}% support from ${topG.label} voters compared to ${lowG.leadPct}% from ${lowG.label} voters.`,
+        tone: 'pink',
+      });
+    }
+  }
+
+  return facts.slice(0, 6);
+}
+
 // GET /api/polls/:id/analytics - Vote share trend, switch flow, new vs switchers & event markers
-router.get('/:id/analytics', optionalAuth, async (req, res, next) => {
+router.get('/:id/analytics', optionalAuth, optionalAdminAuth, async (req, res, next) => {
   try {
     const poll = await Poll.findById(req.params.id).lean();
     if (!poll) {
       return res.status(404).json({ error: 'Poll not found' });
     }
 
-    const isAdmin = req.query.admin === 'true';
+    const isAdmin = req.query.admin === 'true' && Boolean(req.admin);
     const totalVotes = await Vote.countDocuments({ pollId: poll._id });
     const resultsVisible = computeResultsVisible(poll, isAdmin);
     const chartsVisible = computeChartsVisible(poll, totalVotes, isAdmin);
@@ -729,6 +987,66 @@ router.get('/:id/analytics', optionalAuth, async (req, res, next) => {
       }
     }
 
+    // Audience Demographics & "Good to Know" Facts
+    const voterUserIds = [
+      ...new Set(rawVotes.map((v) => v.userId).filter(Boolean).map(String)),
+    ];
+    const voterUsers =
+      voterUserIds.length > 0
+        ? await User.find({ _id: { $in: voterUserIds } })
+            .select('location ageGroup gender')
+            .lean()
+        : [];
+    const userMap = new Map(voterUsers.map((u) => [String(u._id), u]));
+
+    const demographicRecords = rawVotes
+      .filter((v) => optionMap.has(String(v.optionId)))
+      .map((v) => {
+        const u = v.userId ? userMap.get(String(v.userId)) : null;
+        return {
+          optionId: String(v.optionId),
+          location: v.location || u?.location || '',
+          ageGroup: u?.ageGroup || '',
+          gender: u?.gender || '',
+        };
+      });
+
+    const locationsAgg = aggregateDemographicDimension(
+      demographicRecords,
+      (r) => r.location,
+      poll.options || []
+    );
+    const ageAgg = aggregateDemographicDimension(
+      demographicRecords,
+      (r) => r.ageGroup,
+      poll.options || [],
+      ['18-24', '25-34', '35-44', '45+']
+    );
+    const genderAgg = aggregateDemographicDimension(
+      demographicRecords,
+      (r) => r.gender,
+      poll.options || [],
+      ['Female', 'Male', 'Other']
+    );
+
+    const crowdSummaryPayload = {
+      totalUniqueVoters: currentActorOption.size,
+      newVotersTotal,
+      switchersTotal: switcherActors.size,
+      totalSwitchActions: totalSwitches,
+    };
+
+    const facts = buildPollFacts({
+      optionsSummary,
+      finalTotal,
+      timeline,
+      crowdSummary: crowdSummaryPayload,
+      switchPairs,
+      locations: locationsAgg,
+      ageGroups: ageAgg,
+      genders: genderAgg,
+    });
+
     res.json({
       hidden: false,
       options: optionsSummary,
@@ -738,15 +1056,27 @@ router.get('/:id/analytics', optionalAuth, async (req, res, next) => {
         uniqueSwitchers: switcherActors.size,
         pairs: switchPairs,
       },
-      crowdSummary: {
-        totalUniqueVoters: currentActorOption.size,
-        newVotersTotal,
-        switchersTotal: switcherActors.size,
-        totalSwitchActions: totalSwitches,
-      },
+      crowdSummary: crowdSummaryPayload,
       eventMarkers,
       answerInsight,
       answerPending,
+      audienceInsights: {
+        totalVotes: rawVotes.length,
+        locations: {
+          knownCount: locationsAgg.knownTotal,
+          totalRegions: locationsAgg.rows.length,
+          items: locationsAgg.rows.slice(0, 8),
+        },
+        ageGroups: {
+          knownCount: ageAgg.knownTotal,
+          items: ageAgg.rows,
+        },
+        genders: {
+          knownCount: genderAgg.knownTotal,
+          items: genderAgg.rows,
+        },
+        facts,
+      },
     });
   } catch (err) {
     next(err);
@@ -754,7 +1084,7 @@ router.get('/:id/analytics', optionalAuth, async (req, res, next) => {
 });
 
 // GET /api/polls/:id - Get single poll with linked articles & option vote breakdown
-router.get('/:id', optionalAuth, async (req, res, next) => {
+router.get('/:id', optionalAuth, optionalAdminAuth, async (req, res, next) => {
   try {
     const poll = await Poll.findById(req.params.id)
       .populate('eventIds', 'name slug eventDate categoryIds')
@@ -764,7 +1094,7 @@ router.get('/:id', optionalAuth, async (req, res, next) => {
       return res.status(404).json({ error: 'Poll not found' });
     }
 
-    const isAdmin = req.query.admin === 'true';
+    const isAdmin = req.query.admin === 'true' && Boolean(req.admin);
     const voterKey = req.query.voterKey ? String(req.query.voterKey) : null;
     const response = await buildSinglePollResponse(poll, {
       isAdmin,
@@ -863,7 +1193,7 @@ router.post('/:id/vote', requireAuth, async (req, res, next) => {
 });
 
 // POST /api/polls - Create poll
-router.post('/', async (req, res, next) => {
+router.post('/', requireAdmin, async (req, res, next) => {
   try {
     const payload = buildPollPayload(req.body);
     const validationError = validatePollPayload(payload);
@@ -918,7 +1248,7 @@ router.post('/', async (req, res, next) => {
 });
 
 // PUT /api/polls/:id - Update poll
-router.put('/:id', async (req, res, next) => {
+router.put('/:id', requireAdmin, async (req, res, next) => {
   try {
     const existing = await Poll.findById(req.params.id);
     if (!existing) {
@@ -965,7 +1295,7 @@ router.put('/:id', async (req, res, next) => {
 });
 
 // DELETE /api/polls/:id - Delete poll & unlink from articles
-router.delete('/:id', async (req, res, next) => {
+router.delete('/:id', requireAdmin, async (req, res, next) => {
   try {
     const poll = await Poll.findById(req.params.id);
     if (!poll) {

@@ -8,6 +8,7 @@ import Comment from '../models/Comment.js';
 import { generateUniqueSlug } from '../utils/slugify.js';
 import { parsePagination, paginatedResponse } from '../utils/paginate.js';
 import { optionalAuth } from '../utils/auth.js';
+import { requireAdmin } from '../utils/adminAuth.js';
 import { enrichArticlesWithPollStats } from '../utils/enrichArticles.js';
 
 const router = express.Router();
@@ -162,7 +163,7 @@ router.get('/:id', async (req, res, next) => {
 });
 
 // POST /api/articles - Create article
-router.post('/', async (req, res, next) => {
+router.post('/', requireAdmin, async (req, res, next) => {
   try {
     const {
       title,
@@ -231,7 +232,7 @@ router.post('/', async (req, res, next) => {
 });
 
 // PUT /api/articles/:id - Update article
-router.put('/:id', async (req, res, next) => {
+router.put('/:id', requireAdmin, async (req, res, next) => {
   try {
     const article = await Article.findById(req.params.id);
     if (!article) {
@@ -320,7 +321,7 @@ router.put('/:id', async (req, res, next) => {
 });
 
 // DELETE /api/articles/:id - Delete article
-router.delete('/:id', async (req, res, next) => {
+router.delete('/:id', requireAdmin, async (req, res, next) => {
   try {
     const article = await Article.findByIdAndDelete(req.params.id);
     if (!article) {

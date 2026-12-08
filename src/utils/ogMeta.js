@@ -170,10 +170,10 @@ export function buildShareHtml(meta) {
     <title>${title}</title>
     ${tags}
   </head>
-  <body style="font-family:system-ui,-apple-system,sans-serif;padding:24px;color:#0F0D1E;">
+  <body style="font-family:system-ui,-apple-system,sans-serif;padding:24px;color:#001A4D;">
     <h1 style="font-size:20px;margin:0 0 8px;">${escapeHtml(meta.title)}</h1>
-    <p style="font-size:14px;color:#4A4670;margin:0 0 16px;">${escapeHtml(meta.description)}</p>
-    <a href="${target}" style="color:#6C63F5;font-weight:600;">Open on Public Says →</a>
+    <p style="font-size:14px;color:#334770;margin:0 0 16px;">${escapeHtml(meta.description)}</p>
+    <a href="${target}" style="color:#FF5A00;font-weight:600;">Open on Public Says →</a>
   </body>
 </html>`;
 }

@@ -1,6 +1,7 @@
 import express from 'express';
 import Sponsorship from '../models/Sponsorship.js';
 import { parsePagination, paginatedResponse } from '../utils/paginate.js';
+import { requireAdmin } from '../utils/adminAuth.js';
 
 const router = express.Router();
 
@@ -65,7 +66,7 @@ router.get('/public', async (req, res, next) => {
 });
 
 // POST /api/sponsorships
-router.post('/', async (req, res, next) => {
+router.post('/', requireAdmin, async (req, res, next) => {
   try {
     const {
       sponsorName,
@@ -121,7 +122,7 @@ router.post('/', async (req, res, next) => {
 });
 
 // PUT /api/sponsorships/:id
-router.put('/:id', async (req, res, next) => {
+router.put('/:id', requireAdmin, async (req, res, next) => {
   try {
     const doc = await Sponsorship.findById(req.params.id);
     if (!doc) return res.status(404).json({ error: 'Sponsorship not found' });
@@ -167,7 +168,7 @@ router.put('/:id', async (req, res, next) => {
 });
 
 // DELETE /api/sponsorships/:id
-router.delete('/:id', async (req, res, next) => {
+router.delete('/:id', requireAdmin, async (req, res, next) => {
   try {
     const doc = await Sponsorship.findByIdAndDelete(req.params.id);
     if (!doc) return res.status(404).json({ error: 'Sponsorship not found' });

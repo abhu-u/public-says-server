@@ -3,14 +3,15 @@ import SiteConfig from '../models/SiteConfig.js';
 import Article from '../models/Article.js';
 import Event from '../models/Event.js';
 import { optionalAuth } from '../utils/auth.js';
+import { optionalAdminAuth, requireAdmin } from '../utils/adminAuth.js';
 import { enrichArticlesWithPollStats } from '../utils/enrichArticles.js';
 
 const router = express.Router();
 
 // GET /api/site-config/homepage
-router.get('/homepage', optionalAuth, async (req, res, next) => {
+router.get('/homepage', optionalAuth, optionalAdminAuth, async (req, res, next) => {
   try {
-    const isAdmin = req.query.admin === 'true';
+    const isAdmin = req.query.admin === 'true' && Boolean(req.admin);
     let config = await SiteConfig.findOne({ key: 'homepage' }).lean();
     if (!config) {
       config = {
@@ -91,7 +92,7 @@ router.get('/homepage', optionalAuth, async (req, res, next) => {
 });
 
 // PUT /api/site-config/homepage
-router.put('/homepage', async (req, res, next) => {
+router.put('/homepage', requireAdmin, async (req, res, next) => {
   try {
     const {
       heroCount = 5,

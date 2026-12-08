@@ -7,6 +7,7 @@ import Vote from '../models/Vote.js';
 import AbuseReport from '../models/AbuseReport.js';
 import { parsePagination, paginatedResponse } from '../utils/paginate.js';
 import { requireAuth, optionalAuth } from '../utils/auth.js';
+import { requireAdmin } from '../utils/adminAuth.js';
 
 const router = express.Router();
 
@@ -50,7 +51,7 @@ function findMatchedBlacklistedWords(text, blacklistDocs) {
 /* ─── Blacklisted Words ─── */
 
 // GET /api/moderation/blacklist
-router.get('/blacklist', async (req, res, next) => {
+router.get('/blacklist', requireAdmin, async (req, res, next) => {
   try {
     const { language, search } = req.query;
     const filter = {};
@@ -73,7 +74,7 @@ router.get('/blacklist', async (req, res, next) => {
 });
 
 // POST /api/moderation/blacklist
-router.post('/blacklist', async (req, res, next) => {
+router.post('/blacklist', requireAdmin, async (req, res, next) => {
   try {
     const { word, language = 'en' } = req.body;
     const cleaned = String(word || '').trim().toLowerCase();
@@ -95,7 +96,7 @@ router.post('/blacklist', async (req, res, next) => {
 });
 
 // POST /api/moderation/blacklist/presets
-router.post('/blacklist/presets', async (req, res, next) => {
+router.post('/blacklist/presets', requireAdmin, async (req, res, next) => {
   try {
     let added = 0;
     for (const item of PRESET_WORDS) {
@@ -114,7 +115,7 @@ router.post('/blacklist/presets', async (req, res, next) => {
 });
 
 // DELETE /api/moderation/blacklist/:id
-router.delete('/blacklist/:id', async (req, res, next) => {
+router.delete('/blacklist/:id', requireAdmin, async (req, res, next) => {
   try {
     const deleted = await BlacklistedWord.findByIdAndDelete(req.params.id);
     if (!deleted) {
@@ -129,7 +130,7 @@ router.delete('/blacklist/:id', async (req, res, next) => {
 /* ─── Comments & Moderation History ─── */
 
 // GET /api/moderation/comments - List moderated comments (auto_filtered & admin_removed)
-router.get('/comments', async (req, res, next) => {
+router.get('/comments', requireAdmin, async (req, res, next) => {
   try {
     const { type, status, search } = req.query;
     const filter = {
@@ -316,7 +317,7 @@ router.post('/report', optionalAuth, async (req, res, next) => {
 });
 
 // GET /api/moderation/reports - List abuse reports for admin (with comment & reporter details)
-router.get('/reports', async (_req, res, next) => {
+router.get('/reports', requireAdmin, async (_req, res, next) => {
   try {
     const reports = await AbuseReport.find()
       .populate('articleId', 'title slug')
@@ -350,7 +351,7 @@ router.get('/reports', async (_req, res, next) => {
 });
 
 // PATCH /api/moderation/reports/:id - Update abuse report status
-router.patch('/reports/:id', async (req, res, next) => {
+router.patch('/reports/:id', requireAdmin, async (req, res, next) => {
   try {
     const { status } = req.body || {};
     if (!['pending', 'reviewed', 'dismissed'].includes(status)) {
@@ -372,7 +373,7 @@ router.patch('/reports/:id', async (req, res, next) => {
 });
 
 // PATCH /api/moderation/comments/:id/remove - Manual removal by administrator
-router.patch('/comments/:id/remove', async (req, res, next) => {
+router.patch('/comments/:id/remove', requireAdmin, async (req, res, next) => {
   try {
     const comment = await Comment.findById(req.params.id);
     if (!comment || comment.moderationStatus === 'permanently_deleted') {
@@ -397,7 +398,7 @@ router.patch('/comments/:id/remove', async (req, res, next) => {
 });
 
 // DELETE /api/moderation/comments/:id - Permanently delete moderation record from history
-router.delete('/comments/:id', async (req, res, next) => {
+router.delete('/comments/:id', requireAdmin, async (req, res, next) => {
   try {
     const comment = await Comment.findById(req.params.id);
     if (!comment) {

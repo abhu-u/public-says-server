@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "node --watch src/index.js",
     "start": "node src/index.js",
-    "seed": "node src/seed.js"
+    "seed": "node src/seed.js",
+    "create-super-admin": "node src/scripts/createSuperAdmin.js"
   },
   "dependencies": {
     "@resvg/resvg-js": "^2.6.2",

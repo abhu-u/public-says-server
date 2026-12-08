@@ -8,6 +8,7 @@ import Vote from '../models/Vote.js';
 import { generateUniqueSlug } from '../utils/slugify.js';
 import { parsePagination, paginatedResponse } from '../utils/paginate.js';
 import { optionalAuth } from '../utils/auth.js';
+import { requireAdmin } from '../utils/adminAuth.js';
 import { computeChartsVisible, computeResultsVisible } from '../utils/pollVisibility.js';
 
 const router = express.Router();
@@ -323,7 +324,7 @@ router.get('/by-slug/:slug', optionalAuth, async (req, res, next) => {
 });
 
 // POST /api/events - Create event
-router.post('/', async (req, res, next) => {
+router.post('/', requireAdmin, async (req, res, next) => {
   try {
     const {
       name,
@@ -380,7 +381,7 @@ router.post('/', async (req, res, next) => {
 });
 
 // PUT /api/events/:id - Update event
-router.put('/:id', async (req, res, next) => {
+router.put('/:id', requireAdmin, async (req, res, next) => {
   try {
     const event = await Event.findById(req.params.id);
     if (!event) {
@@ -445,7 +446,7 @@ router.put('/:id', async (req, res, next) => {
 });
 
 // DELETE /api/events/:id - Delete event
-router.delete('/:id', async (req, res, next) => {
+router.delete('/:id', requireAdmin, async (req, res, next) => {
   try {
     const event = await Event.findByIdAndDelete(req.params.id);
     if (!event) {

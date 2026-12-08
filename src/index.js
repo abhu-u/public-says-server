@@ -14,6 +14,7 @@ import eventsRouter from './routes/events.js';
 import eventMarkersRouter from './routes/eventMarkers.js';
 import moderationRouter from './routes/moderation.js';
 import authRouter from './routes/auth.js';
+import adminAuthRouter from './routes/adminAuth.js';
 import sponsorshipsRouter from './routes/sponsorships.js';
 import siteConfigRouter from './routes/siteConfig.js';
 import ogRouter from './routes/og.js';
@@ -37,6 +38,8 @@ import Event from './models/Event.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+import { requireAdmin } from './utils/adminAuth.js';
+
 const app = express();
 app.set('trust proxy', 1);
 const PORT = process.env.PORT || 5000;
@@ -50,7 +53,7 @@ app.get('/api/health', (req, res) => {
   res.json({ ok: true, dbState: mongoose.connection.readyState });
 });
 
-app.get('/api/dashboard', async (req, res, next) => {
+app.get('/api/dashboard', requireAdmin, async (req, res, next) => {
   try {
     const [categories, articles, publishedArticles, polls, votes, events] = await Promise.all([
       Category.countDocuments(),
@@ -74,6 +77,7 @@ app.use('/api/events', eventsRouter);
 app.use('/api/event-markers', eventMarkersRouter);
 app.use('/api/moderation', moderationRouter);
 app.use('/api/auth', authRouter);
+app.use('/api/admin-auth', adminAuthRouter);
 app.use('/api/sponsorships', sponsorshipsRouter);
 app.use('/api/site-config', siteConfigRouter);
 app.use('/api/og', ogRouter);
