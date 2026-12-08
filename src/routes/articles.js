@@ -169,6 +169,8 @@ router.post('/', async (req, res, next) => {
       excerpt = '',
       content = '',
       featuredImage = '',
+      galleryImages = [],
+      youtubeUrl = '',
       categoryId,
       tags = [],
       status = 'Draft',
@@ -206,6 +208,10 @@ router.post('/', async (req, res, next) => {
       excerpt: String(excerpt).trim(),
       content: sanitizeArticleBody(content),
       featuredImage: String(featuredImage || '').trim(),
+      galleryImages: Array.isArray(galleryImages)
+        ? galleryImages.map((u) => String(u || '').trim()).filter(Boolean)
+        : [],
+      youtubeUrl: String(youtubeUrl || '').trim(),
       categoryId,
       tags: normalizedTags,
       status,
@@ -237,6 +243,8 @@ router.put('/:id', async (req, res, next) => {
       excerpt,
       content,
       featuredImage,
+      galleryImages,
+      youtubeUrl,
       categoryId,
       tags,
       status,
@@ -257,6 +265,12 @@ router.put('/:id', async (req, res, next) => {
     if (excerpt !== undefined) article.excerpt = String(excerpt).trim();
     if (content !== undefined) article.content = sanitizeArticleBody(content);
     if (featuredImage !== undefined) article.featuredImage = String(featuredImage || '').trim();
+    if (galleryImages !== undefined) {
+      article.galleryImages = Array.isArray(galleryImages)
+        ? galleryImages.map((u) => String(u || '').trim()).filter(Boolean)
+        : [];
+    }
+    if (youtubeUrl !== undefined) article.youtubeUrl = String(youtubeUrl || '').trim();
 
     if (categoryId !== undefined) {
       const categoryExists = await Category.exists({ _id: categoryId });

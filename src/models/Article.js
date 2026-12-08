@@ -29,6 +29,15 @@ const articleSchema = new mongoose.Schema(
       type: String,
       default: '',
     },
+    galleryImages: {
+      type: [String],
+      default: [],
+    },
+    youtubeUrl: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     categoryId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Category',
