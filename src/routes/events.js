@@ -70,8 +70,14 @@ router.get('/', async (req, res, next) => {
     }
 
     if (upcoming === 'true') {
+      const startOfToday = new Date(now);
+      startOfToday.setHours(0, 0, 0, 0);
       conditions.push({
-        $or: [{ endDate: { $gte: now } }, { eventDate: { $gte: now } }],
+        $or: [
+          { endDate: { $gte: now } },
+          { eventDate: { $gte: now } },
+          { endDate: null, hasTime: false, eventDate: { $gte: startOfToday } },
+        ],
       });
     }
 
@@ -126,10 +132,10 @@ router.get('/', async (req, res, next) => {
       const fetched =
         pageIds.length > 0
           ? await Event.find({ _id: { $in: pageIds } })
-              .populate('categoryIds', 'name slug')
-              .populate('pollIds', 'question status')
-              .populate('pollId', 'question status')
-              .lean()
+            .populate('categoryIds', 'name slug')
+            .populate('pollIds', 'question status')
+            .populate('pollId', 'question status')
+            .lean()
           : [];
       const byId = new Map(fetched.map((e) => [String(e._id), e]));
       events = pageIds.map((id) => byId.get(String(id))).filter(Boolean);
@@ -153,8 +159,8 @@ router.get('/', async (req, res, next) => {
     const reversePolls =
       evIds.length > 0
         ? await Poll.find({ $or: [{ eventIds: { $in: evIds } }, { eventId: { $in: evIds } }] })
-            .select('_id question status eventIds eventId')
-            .lean()
+          .select('_id question status eventIds eventId')
+          .lean()
         : [];
 
     const pollsByEv = new Map();
@@ -228,15 +234,15 @@ router.get('/by-slug/:slug', optionalAuth, async (req, res, next) => {
     const [linkedArticles, voteAgg, userVotes] = await Promise.all([
       pollIds.length > 0
         ? Article.find({ pollId: { $in: pollIds } })
-            .populate('categoryId', 'name slug')
-            .select('_id title slug pollId categoryId')
-            .lean()
+          .populate('categoryId', 'name slug')
+          .select('_id title slug pollId categoryId')
+          .lean()
         : Promise.resolve([]),
       pollIds.length > 0
         ? Vote.aggregate([
-            { $match: { pollId: { $in: pollIds } } },
-            { $group: { _id: { pollId: '$pollId', optionId: '$optionId' }, count: { $sum: 1 } } },
-          ])
+          { $match: { pollId: { $in: pollIds } } },
+          { $group: { _id: { pollId: '$pollId', optionId: '$optionId' }, count: { $sum: 1 } } },
+        ])
         : Promise.resolve([]),
       req.user && pollIds.length > 0
         ? Vote.find({ pollId: { $in: pollIds }, voterKey: `user_${req.user._id}` }).lean()
@@ -279,10 +285,10 @@ router.get('/by-slug/:slug', optionalAuth, async (req, res, next) => {
         const count = optMap.get(String(opt._id)) || 0;
         return chartsVisible
           ? {
-              ...opt,
-              votes: count,
-              percentage: totalVotes > 0 ? Math.round((count / totalVotes) * 100) : 0,
-            }
+            ...opt,
+            votes: count,
+            percentage: totalVotes > 0 ? Math.round((count / totalVotes) * 100) : 0,
+          }
           : opt;
       });
 
