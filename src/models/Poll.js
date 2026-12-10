@@ -69,6 +69,11 @@ const pollSchema = new mongoose.Schema(
       default: null,
       index: true,
     },
+    views: {
+      type: Number,
+      default: 0,
+      index: true,
+    },
   },
   { timestamps: true }
 );

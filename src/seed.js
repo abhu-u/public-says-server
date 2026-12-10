@@ -13,6 +13,7 @@ import BlacklistedWord from './models/BlacklistedWord.js';
 import SiteConfig from './models/SiteConfig.js';
 import Sponsorship from './models/Sponsorship.js';
 import User from './models/User.js';
+import ViewEvent from './models/ViewEvent.js';
 
 const MONGO_URI = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/public-says-v2';
 
@@ -41,6 +42,7 @@ async function seed() {
     SiteConfig.deleteMany({}),
     Sponsorship.deleteMany({}),
     User.deleteMany({}),
+    ViewEvent.deleteMany({}),
   ]);
   console.log('Cleared all existing collections.');
 
@@ -2197,6 +2199,86 @@ async function seed() {
     highlightedEventId: events[1]._id, // Champions Trophy Grand Final
   });
 
+  // 12. Seed multi-day ViewEvents for Articles, Polls & Events (for time-series & calendar analytics)
+  const viewEventBatch = [];
+  const allPolls = await Poll.find().lean();
+  const pollViewCounts = new Map();
+  const eventViewCounts = new Map();
+
+  for (const [artIdx, art] of articles.entries()) {
+    if (art.status !== 'Published') continue;
+    const totalTarget = Math.min(90, Math.max(18, Math.round((art.views || 350) / 14)));
+    for (let i = 0; i < totalTarget; i += 1) {
+      const dayAgo = -((artIdx * 3 + i) % 16);
+      const ts = daysOffset(dayAgo, (9 + ((i + artIdx) % 12)) % 24, (i * 11) % 60);
+      const u = i % 3 !== 0 ? users[(artIdx + i) % users.length] : null;
+      viewEventBatch.push({
+        entityType: 'article',
+        entityId: art._id,
+        categoryId: art.categoryId,
+        userId: u ? u._id : null,
+        location: u?.location || '',
+        ageGroup: u?.ageGroup || '',
+        gender: u?.gender || '',
+        createdAt: ts,
+        updatedAt: ts,
+      });
+    }
+  }
+
+  for (const [pIdx, p] of allPolls.entries()) {
+    const count = 24 + (pIdx % 5) * 9;
+    pollViewCounts.set(p._id, count);
+    const linkedArt = articles.find((a) => String(a.pollId) === String(p._id));
+    const catId = linkedArt?.categoryId || null;
+    for (let i = 0; i < count; i += 1) {
+      const dayAgo = -((pIdx * 2 + i) % 15);
+      const ts = daysOffset(dayAgo, (10 + ((i + pIdx) % 11)) % 24, (i * 13) % 60);
+      const u = i % 4 !== 0 ? users[(pIdx + i) % users.length] : null;
+      viewEventBatch.push({
+        entityType: 'poll',
+        entityId: p._id,
+        categoryId: catId,
+        userId: u ? u._id : null,
+        location: u?.location || '',
+        ageGroup: u?.ageGroup || '',
+        gender: u?.gender || '',
+        createdAt: ts,
+        updatedAt: ts,
+      });
+    }
+  }
+
+  for (const [eIdx, ev] of events.entries()) {
+    const count = 35 + (eIdx % 4) * 14;
+    eventViewCounts.set(ev._id, count);
+    const catId = ev.categoryIds?.[0] || null;
+    for (let i = 0; i < count; i += 1) {
+      const dayAgo = -((eIdx + i) % 14);
+      const ts = daysOffset(dayAgo, (11 + ((i + eIdx) % 10)) % 24, (i * 17) % 60);
+      const u = i % 3 !== 0 ? users[(eIdx * 2 + i) % users.length] : null;
+      viewEventBatch.push({
+        entityType: 'event',
+        entityId: ev._id,
+        categoryId: catId,
+        userId: u ? u._id : null,
+        location: u?.location || '',
+        ageGroup: u?.ageGroup || '',
+        gender: u?.gender || '',
+        createdAt: ts,
+        updatedAt: ts,
+      });
+    }
+  }
+
+  if (viewEventBatch.length > 0) {
+    await ViewEvent.insertMany(viewEventBatch);
+  }
+  await Promise.all([
+    ...[...pollViewCounts.entries()].map(([id, views]) => Poll.updateOne({ _id: id }, { $set: { views } })),
+    ...[...eventViewCounts.entries()].map(([id, views]) => Event.updateOne({ _id: id }, { $set: { views } })),
+  ]);
+
   console.log('Demo seed completed successfully!');
   console.log({
     categories: categories.length,
@@ -2205,6 +2287,7 @@ async function seed() {
     polls: 21 + extraDedicatedPolls.length,
     articles: articles.length,
     comments: comments.length,
+    viewEvents: viewEventBatch.length,
   });
   await mongoose.disconnect();
 }

@@ -71,6 +71,11 @@ const eventSchema = new mongoose.Schema(
       ref: 'Poll',
       default: null,
     },
+    views: {
+      type: Number,
+      default: 0,
+      index: true,
+    },
   },
   { timestamps: true }
 );

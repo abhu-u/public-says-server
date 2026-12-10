@@ -10,6 +10,7 @@ import { parsePagination, paginatedResponse } from '../utils/paginate.js';
 import { optionalAuth } from '../utils/auth.js';
 import { requireAdmin } from '../utils/adminAuth.js';
 import { computeChartsVisible, computeResultsVisible } from '../utils/pollVisibility.js';
+import { recordViewEvent } from '../utils/trackView.js';
 
 const router = express.Router();
 
@@ -214,6 +215,17 @@ router.get('/by-slug/:slug', optionalAuth, async (req, res, next) => {
 
     if (!ev) {
       return res.status(404).json({ error: 'Event not found' });
+    }
+
+    if (req.query.noTrack !== 'true') {
+      const primaryCatId = ev.categoryIds?.[0]?._id || ev.categoryIds?.[0] || null;
+      Event.updateOne({ _id: ev._id }, { $inc: { views: 1 } }).catch(() => {});
+      recordViewEvent({
+        entityType: 'event',
+        entityId: ev._id,
+        categoryId: primaryCatId,
+        user: req.user || null,
+      });
     }
 
     const [directPolls, reversePolls] = await Promise.all([

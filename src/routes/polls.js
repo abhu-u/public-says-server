@@ -15,6 +15,7 @@ import {
   computeResultsVisible,
   getResultsVisibilityMode,
 } from '../utils/pollVisibility.js';
+import { recordViewEvent } from '../utils/trackView.js';
 
 const router = express.Router();
 
@@ -1101,6 +1102,21 @@ router.get('/:id', optionalAuth, optionalAdminAuth, async (req, res, next) => {
       user: req.user || null,
       voterKey,
     });
+
+    if (!isAdmin && req.query.noTrack !== 'true') {
+      const catId =
+        response.linkedArticles?.[0]?.categoryId ||
+        response.linkedEvents?.[0]?.categoryIds?.[0] ||
+        null;
+      Poll.updateOne({ _id: poll._id }, { $inc: { views: 1 } }).catch(() => {});
+      recordViewEvent({
+        entityType: 'poll',
+        entityId: poll._id,
+        categoryId: catId,
+        user: req.user || null,
+      });
+    }
+
     res.json(response);
   } catch (err) {
     next(err);

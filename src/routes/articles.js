@@ -10,6 +10,7 @@ import { parsePagination, paginatedResponse } from '../utils/paginate.js';
 import { optionalAuth } from '../utils/auth.js';
 import { requireAdmin } from '../utils/adminAuth.js';
 import { enrichArticlesWithPollStats } from '../utils/enrichArticles.js';
+import { recordViewEvent } from '../utils/trackView.js';
 
 const router = express.Router();
 
@@ -107,7 +108,7 @@ router.get('/', optionalAuth, async (req, res, next) => {
 });
 
 // GET /api/articles/by-slug/:slug - Get single published/public article by slug + increment views + suggested by tags
-router.get('/by-slug/:slug', async (req, res, next) => {
+router.get('/by-slug/:slug', optionalAuth, async (req, res, next) => {
   try {
     const article = await Article.findOneAndUpdate(
       { slug: req.params.slug },
@@ -120,6 +121,15 @@ router.get('/by-slug/:slug', async (req, res, next) => {
 
     if (!article) {
       return res.status(404).json({ error: 'Article not found' });
+    }
+
+    if (req.query.noTrack !== 'true') {
+      recordViewEvent({
+        entityType: 'article',
+        entityId: article._id,
+        categoryId: article.categoryId?._id || article.categoryId || null,
+        user: req.user || null,
+      });
     }
 
     const [suggestedArticles, pollArticleCount] = await Promise.all([
