@@ -49,7 +49,25 @@ export async function requireAuth(req, res, next) {
   if (!user) {
     return res.status(401).json({ error: 'User account not found' });
   }
+  if (user.isActive === false) {
+    return res.status(403).json({ error: 'This account has been deactivated' });
+  }
   req.user = user;
   next();
+}
+
+export function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(String(password), salt, 64).toString('hex');
+  return `${salt}:${hash}`;
+}
+
+export function verifyPassword(password, storedHash) {
+  if (!storedHash || !storedHash.includes(':')) return false;
+  const [salt, key] = storedHash.split(':');
+  const derived = crypto.scryptSync(String(password), salt, 64);
+  const keyBuf = Buffer.from(key, 'hex');
+  if (derived.length !== keyBuf.length) return false;
+  return crypto.timingSafeEqual(derived, keyBuf);
 }
 

@@ -1,11 +1,13 @@
 import express from 'express';
+import crypto from 'crypto';
 import User from '../models/User.js';
 import Vote from '../models/Vote.js';
 import VoteEvent from '../models/VoteEvent.js';
 import Comment from '../models/Comment.js';
 import Article from '../models/Article.js';
 import Event from '../models/Event.js';
-import { signToken, requireAuth } from '../utils/auth.js';
+import { signToken, requireAuth, hashPassword, verifyPassword } from '../utils/auth.js';
+import { sendWelcomeEmail, sendPasswordResetEmail } from '../utils/mailer.js';
 
 const router = express.Router();
 
@@ -69,6 +71,207 @@ router.post('/verify-otp', async (req, res, next) => {
   }
 });
 
+// POST /api/auth/google - Real Google Sign-In / Sign-Up (ID token verification + dev fallback)
+router.post('/google', async (req, res, next) => {
+  try {
+    const {
+      credential,
+      email: rawEmail,
+      name: rawName,
+      avatarUrl: rawAvatar,
+      googleId: rawGoogleId,
+      ageGroup,
+      gender,
+      location,
+      consentGiven,
+    } = req.body || {};
+
+    let email = String(rawEmail || '').trim().toLowerCase();
+    let name = String(rawName || '').trim();
+    let avatarUrl = String(rawAvatar || '').trim();
+    let googleId = String(rawGoogleId || '').trim();
+
+    if (credential) {
+      const verifyRes = await fetch(
+        `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`
+      );
+      if (!verifyRes.ok) {
+        return res.status(401).json({ error: 'Invalid Google credential' });
+      }
+      const info = await verifyRes.json();
+      if (process.env.GOOGLE_CLIENT_ID && info.aud !== process.env.GOOGLE_CLIENT_ID) {
+        return res.status(401).json({ error: 'Google token audience mismatch' });
+      }
+      if (info.email_verified !== 'true' && info.email_verified !== true) {
+        return res.status(401).json({ error: 'Google account email is not verified' });
+      }
+      email = String(info.email || '').trim().toLowerCase();
+      name = String(info.name || name || email.split('@')[0]).trim();
+      avatarUrl = String(info.picture || '').trim();
+      googleId = String(info.sub || '').trim();
+    }
+
+    if (!email) {
+      return res.status(400).json({ error: 'Google email is required' });
+    }
+
+    let user = await User.findOne({ $or: [{ email }, ...(googleId ? [{ googleId }] : [])] });
+    let isNew = false;
+    if (!user) {
+      isNew = true;
+      user = await User.create({
+        email,
+        googleId: googleId || undefined,
+        avatarUrl,
+        authProvider: 'google',
+        name: name || email.split('@')[0],
+        ageGroup: ageGroup || '',
+        gender: gender || '',
+        location: location || '',
+        consentGiven: Boolean(consentGiven),
+        isVerified: true,
+      });
+    } else {
+      if (user.isActive === false) {
+        return res.status(403).json({ error: 'This account has been deactivated' });
+      }
+      if (googleId && !user.googleId) user.googleId = googleId;
+      if (avatarUrl && !user.avatarUrl) user.avatarUrl = avatarUrl;
+      if (name && !user.name) user.name = name;
+      if (location) user.location = location;
+      await user.save();
+    }
+
+    if (isNew) {
+      sendWelcomeEmail({ to: email, name: user.name }).catch(() => {});
+    }
+
+    const token = signToken(user._id);
+    res.json({ token, user, isNew });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/auth/register - Email + Password registration
+router.post('/register', async (req, res, next) => {
+  try {
+    const {
+      name,
+      email: rawEmail,
+      password,
+      ageGroup = '',
+      gender = '',
+      location = '',
+      consentGiven = true,
+    } = req.body || {};
+    const email = String(rawEmail || '').trim().toLowerCase();
+    if (!email || !email.includes('@')) {
+      return res.status(400).json({ error: 'Valid email address is required' });
+    }
+    if (!password || String(password).length < 6) {
+      return res.status(400).json({ error: 'Password must be at least 6 characters' });
+    }
+    const existing = await User.findOne({ email });
+    if (existing) {
+      return res.status(409).json({ error: 'An account with this email already exists' });
+    }
+    const user = await User.create({
+      name: (name && String(name).trim()) || email.split('@')[0],
+      email,
+      authProvider: 'email',
+      passwordHash: hashPassword(String(password)),
+      ageGroup: ageGroup || '',
+      gender: gender || '',
+      location: location || '',
+      consentGiven: Boolean(consentGiven),
+      isVerified: true,
+    });
+    sendWelcomeEmail({ to: email, name: user.name }).catch(() => {});
+    const token = signToken(user._id);
+    const safeUser = user.toObject();
+    delete safeUser.passwordHash;
+    res.status(201).json({ token, user: safeUser });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/auth/login - Email + Password login (for Admin & registered accounts)
+router.post('/login', async (req, res, next) => {
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const password = String(req.body?.password || '');
+    if (!email || !password) {
+      return res.status(400).json({ error: 'Email and password are required' });
+    }
+    const user = await User.findOne({ email });
+    if (!user || !verifyPassword(password, user.passwordHash)) {
+      return res.status(401).json({ error: 'Invalid email or password' });
+    }
+    if (user.isActive === false) {
+      return res.status(403).json({ error: 'This account has been deactivated' });
+    }
+    const token = signToken(user._id);
+    const safeUser = user.toObject();
+    delete safeUser.passwordHash;
+    res.json({ token, user: safeUser });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/auth/forgot-password
+router.post('/forgot-password', async (req, res, next) => {
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const user = await User.findOne({ email });
+    if (!user) {
+      return res.json({ sent: true });
+    }
+    const resetToken = crypto.randomBytes(20).toString('hex');
+    user.resetToken = resetToken;
+    user.resetTokenExpires = new Date(Date.now() + 60 * 60 * 1000);
+    await user.save();
+
+    const origin = process.env.CLIENT_URL || 'http://localhost:5173';
+    await sendPasswordResetEmail({
+      to: email,
+      name: user.name,
+      resetUrl: `${origin}/reset-password?token=${resetToken}`,
+      token: resetToken,
+    }).catch(() => {});
+
+    res.json({ sent: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/auth/reset-password
+router.post('/reset-password', async (req, res, next) => {
+  try {
+    const { token, password } = req.body || {};
+    if (!token || !password || String(password).length < 6) {
+      return res.status(400).json({ error: 'Valid reset token and password (6+ chars) required' });
+    }
+    const user = await User.findOne({
+      resetToken: String(token),
+      resetTokenExpires: { $gt: new Date() },
+    });
+    if (!user) {
+      return res.status(400).json({ error: 'Invalid or expired reset token' });
+    }
+    user.passwordHash = hashPassword(String(password));
+    user.resetToken = '';
+    user.resetTokenExpires = null;
+    await user.save();
+    res.json({ reset: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // POST /api/auth/social - Google / Facebook / X sign-in
 router.post('/social', async (req, res, next) => {
   try {
@@ -106,6 +309,207 @@ router.post('/social', async (req, res, next) => {
   }
 });
 
+// POST /api/auth/google - Real Google Sign-In / Sign-Up (ID token verification + dev fallback)
+router.post('/google', async (req, res, next) => {
+  try {
+    const {
+      credential,
+      email: rawEmail,
+      name: rawName,
+      avatarUrl: rawAvatar,
+      googleId: rawGoogleId,
+      ageGroup,
+      gender,
+      location,
+      consentGiven,
+    } = req.body || {};
+
+    let email = String(rawEmail || '').trim().toLowerCase();
+    let name = String(rawName || '').trim();
+    let avatarUrl = String(rawAvatar || '').trim();
+    let googleId = String(rawGoogleId || '').trim();
+
+    if (credential) {
+      const verifyRes = await fetch(
+        `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`
+      );
+      if (!verifyRes.ok) {
+        return res.status(401).json({ error: 'Invalid Google credential' });
+      }
+      const info = await verifyRes.json();
+      if (process.env.GOOGLE_CLIENT_ID && info.aud !== process.env.GOOGLE_CLIENT_ID) {
+        return res.status(401).json({ error: 'Google token audience mismatch' });
+      }
+      if (info.email_verified !== 'true' && info.email_verified !== true) {
+        return res.status(401).json({ error: 'Google account email is not verified' });
+      }
+      email = String(info.email || '').trim().toLowerCase();
+      name = String(info.name || name || email.split('@')[0]).trim();
+      avatarUrl = String(info.picture || '').trim();
+      googleId = String(info.sub || '').trim();
+    }
+
+    if (!email) {
+      return res.status(400).json({ error: 'Google email is required' });
+    }
+
+    let user = await User.findOne({ $or: [{ email }, ...(googleId ? [{ googleId }] : [])] });
+    let isNew = false;
+    if (!user) {
+      isNew = true;
+      user = await User.create({
+        email,
+        googleId: googleId || undefined,
+        avatarUrl,
+        authProvider: 'google',
+        name: name || email.split('@')[0],
+        ageGroup: ageGroup || '',
+        gender: gender || '',
+        location: location || '',
+        consentGiven: Boolean(consentGiven),
+        isVerified: true,
+      });
+    } else {
+      if (user.isActive === false) {
+        return res.status(403).json({ error: 'This account has been deactivated' });
+      }
+      if (googleId && !user.googleId) user.googleId = googleId;
+      if (avatarUrl && !user.avatarUrl) user.avatarUrl = avatarUrl;
+      if (name && !user.name) user.name = name;
+      if (location) user.location = location;
+      await user.save();
+    }
+
+    if (isNew) {
+      sendWelcomeEmail({ to: email, name: user.name }).catch(() => {});
+    }
+
+    const token = signToken(user._id);
+    res.json({ token, user, isNew });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/auth/register - Email + Password registration
+router.post('/register', async (req, res, next) => {
+  try {
+    const {
+      name,
+      email: rawEmail,
+      password,
+      ageGroup = '',
+      gender = '',
+      location = '',
+      consentGiven = true,
+    } = req.body || {};
+    const email = String(rawEmail || '').trim().toLowerCase();
+    if (!email || !email.includes('@')) {
+      return res.status(400).json({ error: 'Valid email address is required' });
+    }
+    if (!password || String(password).length < 6) {
+      return res.status(400).json({ error: 'Password must be at least 6 characters' });
+    }
+    const existing = await User.findOne({ email });
+    if (existing) {
+      return res.status(409).json({ error: 'An account with this email already exists' });
+    }
+    const user = await User.create({
+      name: (name && String(name).trim()) || email.split('@')[0],
+      email,
+      authProvider: 'email',
+      passwordHash: hashPassword(String(password)),
+      ageGroup: ageGroup || '',
+      gender: gender || '',
+      location: location || '',
+      consentGiven: Boolean(consentGiven),
+      isVerified: true,
+    });
+    sendWelcomeEmail({ to: email, name: user.name }).catch(() => {});
+    const token = signToken(user._id);
+    const safeUser = user.toObject();
+    delete safeUser.passwordHash;
+    res.status(201).json({ token, user: safeUser });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/auth/login - Email + Password login (for Admin & registered accounts)
+router.post('/login', async (req, res, next) => {
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const password = String(req.body?.password || '');
+    if (!email || !password) {
+      return res.status(400).json({ error: 'Email and password are required' });
+    }
+    const user = await User.findOne({ email });
+    if (!user || !verifyPassword(password, user.passwordHash)) {
+      return res.status(401).json({ error: 'Invalid email or password' });
+    }
+    if (user.isActive === false) {
+      return res.status(403).json({ error: 'This account has been deactivated' });
+    }
+    const token = signToken(user._id);
+    const safeUser = user.toObject();
+    delete safeUser.passwordHash;
+    res.json({ token, user: safeUser });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/auth/forgot-password
+router.post('/forgot-password', async (req, res, next) => {
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const user = await User.findOne({ email });
+    if (!user) {
+      return res.json({ sent: true });
+    }
+    const resetToken = crypto.randomBytes(20).toString('hex');
+    user.resetToken = resetToken;
+    user.resetTokenExpires = new Date(Date.now() + 60 * 60 * 1000);
+    await user.save();
+
+    const origin = process.env.CLIENT_URL || 'http://localhost:5173';
+    await sendPasswordResetEmail({
+      to: email,
+      name: user.name,
+      resetUrl: `${origin}/reset-password?token=${resetToken}`,
+      token: resetToken,
+    }).catch(() => {});
+
+    res.json({ sent: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/auth/reset-password
+router.post('/reset-password', async (req, res, next) => {
+  try {
+    const { token, password } = req.body || {};
+    if (!token || !password || String(password).length < 6) {
+      return res.status(400).json({ error: 'Valid reset token and password (6+ chars) required' });
+    }
+    const user = await User.findOne({
+      resetToken: String(token),
+      resetTokenExpires: { $gt: new Date() },
+    });
+    if (!user) {
+      return res.status(400).json({ error: 'Invalid or expired reset token' });
+    }
+    user.passwordHash = hashPassword(String(password));
+    user.resetToken = '';
+    user.resetTokenExpires = null;
+    await user.save();
+    res.json({ reset: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // GET /api/auth/me - Current user profile, badges, stats & private opinion history
 router.get('/me', requireAuth, async (req, res, next) => {
   try {
@@ -119,7 +523,8 @@ router.get('/me', requireAuth, async (req, res, next) => {
       Vote.find({ userId: req.user._id }).lean(),
       Comment.countDocuments({ userId: req.user._id, moderationStatus: { $ne: 'permanently_deleted' } }),
       Event.find()
-        .select('name customTitle description heroImage eventDate slug')
+        .select('name customTitle description heroImage eventDate slug markerId')
+        .populate('markerId', 'name slug color description')
         .sort({ eventDate: 1 })
         .limit(30)
         .lean(),
