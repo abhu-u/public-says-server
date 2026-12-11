@@ -7,12 +7,18 @@ import Comment from '../models/Comment.js';
 import Article from '../models/Article.js';
 import Event from '../models/Event.js';
 import { signToken, requireAuth, hashPassword, verifyPassword } from '../utils/auth.js';
-import { sendWelcomeEmail, sendPasswordResetEmail } from '../utils/mailer.js';
+import {
+  sendWelcomeEmail,
+  sendPasswordResetEmail,
+  sendVerificationEmail,
+  isSmtpConfigured,
+} from '../utils/mailer.js';
 
 const router = express.Router();
 
-// In-memory OTP store for dev/demo (keyed by normalized phone)
+// In-memory OTP stores
 const otpStore = new Map();
+const emailOtpStore = new Map();
 
 function normalizePhone(phone) {
   return String(phone || '').replace(/\s+/g, '').trim();
@@ -148,6 +154,95 @@ router.post('/google', async (req, res, next) => {
 
     const token = signToken(user._id);
     res.json({ token, user, isNew });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/auth/send-email-otp - Send 6-digit verification code before creating account
+router.post('/send-email-otp', async (req, res, next) => {
+  try {
+    const {
+      name,
+      email: rawEmail,
+      password,
+      ageGroup = '',
+      gender = '',
+      location = '',
+      consentGiven = true,
+    } = req.body || {};
+
+    const email = String(rawEmail || '').trim().toLowerCase();
+    if (!email || !email.includes('@')) {
+      return res.status(400).json({ error: 'Valid email address is required' });
+    }
+    if (!password || String(password).length < 6) {
+      return res.status(400).json({ error: 'Password must be at least 6 characters' });
+    }
+    const existing = await User.findOne({ email });
+    if (existing) {
+      return res.status(409).json({ error: 'An account with this email already exists' });
+    }
+
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    const displayName = (name && String(name).trim()) || email.split('@')[0];
+
+    emailOtpStore.set(email, {
+      code,
+      expiresAt: Date.now() + 10 * 60 * 1000,
+      payload: {
+        name: displayName,
+        email,
+        passwordHash: hashPassword(String(password)),
+        ageGroup: ageGroup || '',
+        gender: gender || '',
+        location: location || '',
+        consentGiven: Boolean(consentGiven),
+      },
+    });
+
+    await sendVerificationEmail({ to: email, name: displayName, code });
+
+    res.json({
+      sent: true,
+      email,
+      smtpConfigured: isSmtpConfigured(),
+      ...(isSmtpConfigured() ? {} : { demoOtp: code }),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/auth/verify-email-otp - Verify 6-digit OTP and create user account
+router.post('/verify-email-otp', async (req, res, next) => {
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const code = String(req.body?.code || '').trim();
+    const record = emailOtpStore.get(email);
+
+    if (!record || record.expiresAt < Date.now() || record.code !== code) {
+      return res.status(400).json({ error: 'Invalid or expired verification code' });
+    }
+
+    const existing = await User.findOne({ email });
+    if (existing) {
+      emailOtpStore.delete(email);
+      return res.status(409).json({ error: 'An account with this email already exists' });
+    }
+
+    const user = await User.create({
+      ...record.payload,
+      authProvider: 'email',
+      isVerified: true,
+    });
+    emailOtpStore.delete(email);
+
+    sendWelcomeEmail({ to: email, name: user.name }).catch(() => {});
+    const token = signToken(user._id);
+    const safeUser = user.toObject();
+    delete safeUser.passwordHash;
+    res.status(201).json({ token, user: safeUser });
   } catch (err) {
     next(err);
   }
@@ -386,6 +481,95 @@ router.post('/google', async (req, res, next) => {
 
     const token = signToken(user._id);
     res.json({ token, user, isNew });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/auth/send-email-otp - Send 6-digit verification code before creating account
+router.post('/send-email-otp', async (req, res, next) => {
+  try {
+    const {
+      name,
+      email: rawEmail,
+      password,
+      ageGroup = '',
+      gender = '',
+      location = '',
+      consentGiven = true,
+    } = req.body || {};
+
+    const email = String(rawEmail || '').trim().toLowerCase();
+    if (!email || !email.includes('@')) {
+      return res.status(400).json({ error: 'Valid email address is required' });
+    }
+    if (!password || String(password).length < 6) {
+      return res.status(400).json({ error: 'Password must be at least 6 characters' });
+    }
+    const existing = await User.findOne({ email });
+    if (existing) {
+      return res.status(409).json({ error: 'An account with this email already exists' });
+    }
+
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    const displayName = (name && String(name).trim()) || email.split('@')[0];
+
+    emailOtpStore.set(email, {
+      code,
+      expiresAt: Date.now() + 10 * 60 * 1000,
+      payload: {
+        name: displayName,
+        email,
+        passwordHash: hashPassword(String(password)),
+        ageGroup: ageGroup || '',
+        gender: gender || '',
+        location: location || '',
+        consentGiven: Boolean(consentGiven),
+      },
+    });
+
+    await sendVerificationEmail({ to: email, name: displayName, code });
+
+    res.json({
+      sent: true,
+      email,
+      smtpConfigured: isSmtpConfigured(),
+      ...(isSmtpConfigured() ? {} : { demoOtp: code }),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/auth/verify-email-otp - Verify 6-digit OTP and create user account
+router.post('/verify-email-otp', async (req, res, next) => {
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const code = String(req.body?.code || '').trim();
+    const record = emailOtpStore.get(email);
+
+    if (!record || record.expiresAt < Date.now() || record.code !== code) {
+      return res.status(400).json({ error: 'Invalid or expired verification code' });
+    }
+
+    const existing = await User.findOne({ email });
+    if (existing) {
+      emailOtpStore.delete(email);
+      return res.status(409).json({ error: 'An account with this email already exists' });
+    }
+
+    const user = await User.create({
+      ...record.payload,
+      authProvider: 'email',
+      isVerified: true,
+    });
+    emailOtpStore.delete(email);
+
+    sendWelcomeEmail({ to: email, name: user.name }).catch(() => {});
+    const token = signToken(user._id);
+    const safeUser = user.toObject();
+    delete safeUser.passwordHash;
+    res.status(201).json({ token, user: safeUser });
   } catch (err) {
     next(err);
   }
