@@ -123,7 +123,8 @@ router.post('/google', async (req, res, next) => {
         return res.status(401).json({ error: 'Invalid Google credential' });
       }
       const info = await verifyRes.json();
-      if (process.env.GOOGLE_CLIENT_ID && info.aud !== process.env.GOOGLE_CLIENT_ID) {
+      const expectedClientId = String(process.env.GOOGLE_CLIENT_ID || '').trim();
+      if (expectedClientId && String(info.aud || '').trim() !== expectedClientId) {
         return res.status(401).json({ error: 'Google token audience mismatch' });
       }
       if (info.email_verified !== 'true' && info.email_verified !== true) {
@@ -476,7 +477,8 @@ router.post('/google', async (req, res, next) => {
         return res.status(401).json({ error: 'Invalid Google credential' });
       }
       const info = await verifyRes.json();
-      if (process.env.GOOGLE_CLIENT_ID && info.aud !== process.env.GOOGLE_CLIENT_ID) {
+      const expectedClientId = String(process.env.GOOGLE_CLIENT_ID || '').trim();
+      if (expectedClientId && String(info.aud || '').trim() !== expectedClientId) {
         return res.status(401).json({ error: 'Google token audience mismatch' });
       }
       if (info.email_verified !== 'true' && info.email_verified !== true) {
