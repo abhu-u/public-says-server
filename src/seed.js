@@ -129,6 +129,15 @@ async function seed() {
     { name: 'Harshvardhan Singh', phone: '+919811100025', email: 'harsh@demo.test', location: 'Delhi', ageGroup: '18-24', gender: 'Male', streakCount: 1 },
   ].map((u) => ({
     ...u,
+    city:
+      {
+        Maharashtra: 'Mumbai',
+        Delhi: 'New Delhi',
+        Karnataka: 'Bengaluru',
+        'Tamil Nadu': 'Chennai',
+        Gujarat: 'Ahmedabad',
+        'West Bengal': 'Kolkata',
+      }[u.location] || '',
     isVerified: true,
     consentGiven: true,
     lastVotedAt: daysOffset(0, 10, 0),

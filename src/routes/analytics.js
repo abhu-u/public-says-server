@@ -100,6 +100,7 @@ function buildAudienceSnapshot(userDocs) {
   return {
     total: userDocs.length,
     locations: buildDemographicSummary(userDocs, (u) => u.location),
+    cities: buildDemographicSummary(userDocs, (u) => u.city),
     ageGroups: buildDemographicSummary(userDocs, (u) => u.ageGroup, AGE_GROUP_ORDER),
     genders: buildDemographicSummary(userDocs, (u) => u.gender, GENDER_ORDER),
   };
@@ -366,7 +367,7 @@ async function computeFilteredAnalytics(queryParams) {
       .lean(),
     EventMarker.find().sort({ markerDate: 1 }).lean(),
     User.find()
-      .select('_id name location ageGroup gender authProvider isVerified streakCount lastVotedAt createdAt')
+      .select('_id name location city ageGroup gender authProvider isVerified streakCount lastVotedAt createdAt +city')
       .lean(),
   ]);
 
@@ -731,6 +732,7 @@ router.get('/overview', requireAdmin, async (req, res, next) => {
       const u = ve.userId ? userMap.get(String(ve.userId)) : null;
       return {
         location: ve.location || u?.location || '',
+        city: u?.city || '',
         ageGroup: u?.ageGroup || '',
         gender: u?.gender || '',
       };
@@ -1101,6 +1103,7 @@ router.get('/overview', requireAdmin, async (req, res, next) => {
         voteEvents: {
           total: filteredVoteRecordsForDemo.length,
           locations: buildDemographicSummary(filteredVoteRecordsForDemo, (r) => r.location),
+          cities: buildDemographicSummary(filteredVoteRecordsForDemo, (r) => r.city),
           ageGroups: buildDemographicSummary(
             filteredVoteRecordsForDemo,
             (r) => r.ageGroup,
@@ -1216,7 +1219,7 @@ router.get('/article/:id', requireAdmin, async (req, res, next) => {
     const users =
       userIds.length > 0
         ? await User.find({ _id: { $in: userIds } })
-            .select('_id location ageGroup gender')
+            .select('_id location ageGroup gender +city')
             .lean()
         : [];
     const userMap = new Map(users.map((u) => [String(u._id), u]));
@@ -1225,6 +1228,7 @@ router.get('/article/:id', requireAdmin, async (req, res, next) => {
       const u = ve.userId ? userMap.get(String(ve.userId)) : null;
       return {
         location: ve.location || u?.location || '',
+        city: u?.city || '',
         ageGroup: ve.ageGroup || u?.ageGroup || '',
         gender: ve.gender || u?.gender || '',
       };
@@ -1294,6 +1298,7 @@ router.get('/article/:id', requireAdmin, async (req, res, next) => {
       },
       viewerDemographics: {
         locations: buildDemographicSummary(viewerRecords, (r) => r.location),
+        cities: buildDemographicSummary(viewerRecords, (r) => r.city),
         ageGroups: buildDemographicSummary(viewerRecords, (r) => r.ageGroup, AGE_GROUP_ORDER),
         genders: buildDemographicSummary(viewerRecords, (r) => r.gender, GENDER_ORDER),
       },
@@ -1387,7 +1392,7 @@ router.get('/event/:id', requireAdmin, async (req, res, next) => {
     const users =
       userIds.length > 0
         ? await User.find({ _id: { $in: userIds } })
-            .select('_id location ageGroup gender')
+            .select('_id location ageGroup gender +city')
             .lean()
         : [];
     const userMap = new Map(users.map((u) => [String(u._id), u]));
@@ -1397,6 +1402,7 @@ router.get('/event/:id', requireAdmin, async (req, res, next) => {
         const u = ve.userId ? userMap.get(String(ve.userId)) : null;
         return {
           location: ve.location || u?.location || '',
+          city: u?.city || '',
           ageGroup: u?.ageGroup || '',
           gender: u?.gender || '',
         };
@@ -1405,6 +1411,7 @@ router.get('/event/:id', requireAdmin, async (req, res, next) => {
         const u = ve.userId ? userMap.get(String(ve.userId)) : null;
         return {
           location: ve.location || u?.location || '',
+          city: u?.city || '',
           ageGroup: ve.ageGroup || u?.ageGroup || '',
           gender: ve.gender || u?.gender || '',
         };
@@ -1523,6 +1530,7 @@ router.get('/event/:id', requireAdmin, async (req, res, next) => {
       markerImpacts,
       audienceDemographics: {
         locations: buildDemographicSummary(demoRecords, (r) => r.location),
+        cities: buildDemographicSummary(demoRecords, (r) => r.city),
         ageGroups: buildDemographicSummary(demoRecords, (r) => r.ageGroup, AGE_GROUP_ORDER),
         genders: buildDemographicSummary(demoRecords, (r) => r.gender, GENDER_ORDER),
       },

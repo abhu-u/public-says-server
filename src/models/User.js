@@ -69,6 +69,26 @@ const userSchema = new mongoose.Schema(
       default: '',
       index: true,
     },
+    country: {
+      type: String,
+      trim: true,
+      default: '',
+      index: true,
+    },
+    city: {
+      type: String,
+      trim: true,
+      default: '',
+      index: true,
+    },
+    // Captured from IP at signup for admin analytics. Hidden from consumer responses.
+    city: {
+      type: String,
+      trim: true,
+      default: '',
+      select: false,
+      index: true,
+    },
     consentGiven: {
       type: Boolean,
       default: false,
@@ -108,6 +128,14 @@ const userSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+function hideAnalyticsCity(_doc, ret) {
+  delete ret.city;
+  return ret;
+}
+
+userSchema.set('toJSON', { transform: hideAnalyticsCity });
+userSchema.set('toObject', { transform: hideAnalyticsCity });
 
 export default mongoose.model('User', userSchema);
 

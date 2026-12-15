@@ -13,8 +13,19 @@ import {
   sendVerificationEmail,
   isSmtpConfigured,
 } from '../utils/mailer.js';
+import { lookupGeoFromRequest, placeFromRequest } from '../utils/geoip.js';
 
 const router = express.Router();
+
+// GET /api/auth/geo — state only. City stays on the server for analytics.
+router.get('/geo', async (req, res) => {
+  try {
+    const geo = await lookupGeoFromRequest(req);
+    res.json({ location: geo.location || '' });
+  } catch {
+    res.json({ location: '' });
+  }
+});
 
 // In-memory OTP stores
 const otpStore = new Map();
@@ -51,13 +62,16 @@ router.post('/verify-otp', async (req, res, next) => {
     const { name, ageGroup, gender, location, consentGiven } = req.body || {};
     let user = await User.findOne({ phone });
     if (!user) {
+      const place = await placeFromRequest(req, location);
       user = await User.create({
         phone,
         authProvider: 'phone_otp',
         name: (name && String(name).trim()) || `Voter ${phone.slice(-4)}`,
         ageGroup: ageGroup || '',
         gender: gender || '',
-        location: location || '',
+        location: place.location,
+        country: country || '',
+        city: (city && String(city).trim()) || place.city,
         consentGiven: Boolean(consentGiven),
         isVerified: true,
       });
@@ -66,6 +80,8 @@ router.post('/verify-otp', async (req, res, next) => {
       if (ageGroup !== undefined) user.ageGroup = ageGroup;
       if (gender !== undefined) user.gender = gender;
       if (location !== undefined) user.location = location;
+    if (country !== undefined) user.country = String(country).trim();
+    if (city !== undefined) user.city = String(city).trim();
       if (consentGiven !== undefined) user.consentGiven = Boolean(consentGiven);
       await user.save();
     }
@@ -89,6 +105,8 @@ router.post('/google', async (req, res, next) => {
       ageGroup,
       gender,
       location,
+      country,
+      city,
       consentGiven,
     } = req.body || {};
 
@@ -125,6 +143,7 @@ router.post('/google', async (req, res, next) => {
     let isNew = false;
     if (!user) {
       isNew = true;
+      const place = await placeFromRequest(req, location);
       user = await User.create({
         email,
         googleId: googleId || undefined,
@@ -133,7 +152,9 @@ router.post('/google', async (req, res, next) => {
         name: name || email.split('@')[0],
         ageGroup: ageGroup || '',
         gender: gender || '',
-        location: location || '',
+        location: place.location,
+        country: country || '',
+        city: (city && String(city).trim()) || place.city,
         consentGiven: Boolean(consentGiven),
         isVerified: true,
       });
@@ -145,6 +166,8 @@ router.post('/google', async (req, res, next) => {
       if (avatarUrl && !user.avatarUrl) user.avatarUrl = avatarUrl;
       if (name && !user.name) user.name = name;
       if (location) user.location = location;
+      if (country) user.country = country;
+      if (city) user.city = city;
       await user.save();
     }
 
@@ -169,6 +192,8 @@ router.post('/send-email-otp', async (req, res, next) => {
       ageGroup = '',
       gender = '',
       location = '',
+      country = '',
+      city = '',
       consentGiven = true,
     } = req.body || {};
 
@@ -186,6 +211,7 @@ router.post('/send-email-otp', async (req, res, next) => {
 
     const code = String(Math.floor(100000 + Math.random() * 900000));
     const displayName = (name && String(name).trim()) || email.split('@')[0];
+    const place = await placeFromRequest(req, location);
 
     emailOtpStore.set(email, {
       code,
@@ -196,7 +222,9 @@ router.post('/send-email-otp', async (req, res, next) => {
         passwordHash: hashPassword(String(password)),
         ageGroup: ageGroup || '',
         gender: gender || '',
-        location: location || '',
+        location: place.location,
+        country: country || '',
+        city: (city && String(city).trim()) || place.city,
         consentGiven: Boolean(consentGiven),
       },
     });
@@ -258,6 +286,8 @@ router.post('/register', async (req, res, next) => {
       ageGroup = '',
       gender = '',
       location = '',
+      country = '',
+      city = '',
       consentGiven = true,
     } = req.body || {};
     const email = String(rawEmail || '').trim().toLowerCase();
@@ -271,6 +301,7 @@ router.post('/register', async (req, res, next) => {
     if (existing) {
       return res.status(409).json({ error: 'An account with this email already exists' });
     }
+    const place = await placeFromRequest(req, location);
     const user = await User.create({
       name: (name && String(name).trim()) || email.split('@')[0],
       email,
@@ -278,7 +309,8 @@ router.post('/register', async (req, res, next) => {
       passwordHash: hashPassword(String(password)),
       ageGroup: ageGroup || '',
       gender: gender || '',
-      location: location || '',
+      location: place.location,
+      city: place.city,
       consentGiven: Boolean(consentGiven),
       isVerified: true,
     });
@@ -329,7 +361,12 @@ router.post('/forgot-password', async (req, res, next) => {
     user.resetTokenExpires = new Date(Date.now() + 60 * 60 * 1000);
     await user.save();
 
-    const origin = process.env.CLIENT_URL || 'http://localhost:5173';
+    const origin = (
+      process.env.CLIENT_URL ||
+      process.env.PUBLIC_APP_URL ||
+      req.get('origin') ||
+      `${req.protocol}://${req.get('host')}`
+    ).replace(/\/+$/, '');
     await sendPasswordResetEmail({
       to: email,
       name: user.name,
@@ -381,19 +418,24 @@ router.post('/social', async (req, res, next) => {
 
     let user = await User.findOne({ email: cleanEmail });
     if (!user) {
+      const place = await placeFromRequest(req, location);
       user = await User.create({
         email: cleanEmail,
         authProvider: provider,
         name: (name && String(name).trim()) || cleanEmail.split('@')[0],
         ageGroup: ageGroup || '',
         gender: gender || '',
-        location: location || '',
+        location: place.location,
+        country: country || '',
+        city: (city && String(city).trim()) || place.city,
         consentGiven: Boolean(consentGiven),
         isVerified: true,
       });
     } else {
       if (name && String(name).trim()) user.name = String(name).trim();
       if (location) user.location = location;
+      if (country) user.country = country;
+      if (city) user.city = city;
       await user.save();
     }
 
@@ -416,6 +458,8 @@ router.post('/google', async (req, res, next) => {
       ageGroup,
       gender,
       location,
+      country,
+      city,
       consentGiven,
     } = req.body || {};
 
@@ -452,6 +496,7 @@ router.post('/google', async (req, res, next) => {
     let isNew = false;
     if (!user) {
       isNew = true;
+      const place = await placeFromRequest(req, location);
       user = await User.create({
         email,
         googleId: googleId || undefined,
@@ -460,7 +505,9 @@ router.post('/google', async (req, res, next) => {
         name: name || email.split('@')[0],
         ageGroup: ageGroup || '',
         gender: gender || '',
-        location: location || '',
+        location: place.location,
+        country: country || '',
+        city: (city && String(city).trim()) || place.city,
         consentGiven: Boolean(consentGiven),
         isVerified: true,
       });
@@ -472,6 +519,8 @@ router.post('/google', async (req, res, next) => {
       if (avatarUrl && !user.avatarUrl) user.avatarUrl = avatarUrl;
       if (name && !user.name) user.name = name;
       if (location) user.location = location;
+      if (country) user.country = country;
+      if (city) user.city = city;
       await user.save();
     }
 
@@ -496,6 +545,8 @@ router.post('/send-email-otp', async (req, res, next) => {
       ageGroup = '',
       gender = '',
       location = '',
+      country = '',
+      city = '',
       consentGiven = true,
     } = req.body || {};
 
@@ -513,6 +564,7 @@ router.post('/send-email-otp', async (req, res, next) => {
 
     const code = String(Math.floor(100000 + Math.random() * 900000));
     const displayName = (name && String(name).trim()) || email.split('@')[0];
+    const place = await placeFromRequest(req, location);
 
     emailOtpStore.set(email, {
       code,
@@ -523,7 +575,9 @@ router.post('/send-email-otp', async (req, res, next) => {
         passwordHash: hashPassword(String(password)),
         ageGroup: ageGroup || '',
         gender: gender || '',
-        location: location || '',
+        location: place.location,
+        country: country || '',
+        city: (city && String(city).trim()) || place.city,
         consentGiven: Boolean(consentGiven),
       },
     });
@@ -585,6 +639,8 @@ router.post('/register', async (req, res, next) => {
       ageGroup = '',
       gender = '',
       location = '',
+      country = '',
+      city = '',
       consentGiven = true,
     } = req.body || {};
     const email = String(rawEmail || '').trim().toLowerCase();
@@ -598,6 +654,7 @@ router.post('/register', async (req, res, next) => {
     if (existing) {
       return res.status(409).json({ error: 'An account with this email already exists' });
     }
+    const place = await placeFromRequest(req, location);
     const user = await User.create({
       name: (name && String(name).trim()) || email.split('@')[0],
       email,
@@ -605,7 +662,8 @@ router.post('/register', async (req, res, next) => {
       passwordHash: hashPassword(String(password)),
       ageGroup: ageGroup || '',
       gender: gender || '',
-      location: location || '',
+      location: place.location,
+      city: place.city,
       consentGiven: Boolean(consentGiven),
       isVerified: true,
     });
@@ -656,7 +714,12 @@ router.post('/forgot-password', async (req, res, next) => {
     user.resetTokenExpires = new Date(Date.now() + 60 * 60 * 1000);
     await user.save();
 
-    const origin = process.env.CLIENT_URL || 'http://localhost:5173';
+    const origin = (
+      process.env.CLIENT_URL ||
+      process.env.PUBLIC_APP_URL ||
+      req.get('origin') ||
+      `${req.protocol}://${req.get('host')}`
+    ).replace(/\/+$/, '');
     await sendPasswordResetEmail({
       to: email,
       name: user.name,
@@ -790,6 +853,8 @@ router.put('/me', requireAuth, async (req, res, next) => {
       ageGroup,
       gender,
       location,
+      country,
+      city,
       consentGiven,
       followedCategories,
       followedTags,
@@ -801,6 +866,8 @@ router.put('/me', requireAuth, async (req, res, next) => {
     if (ageGroup !== undefined) user.ageGroup = ageGroup;
     if (gender !== undefined) user.gender = gender;
     if (location !== undefined) user.location = location;
+    if (country !== undefined) user.country = String(country).trim();
+    if (city !== undefined) user.city = String(city).trim();
     if (consentGiven !== undefined) user.consentGiven = Boolean(consentGiven);
     if (Array.isArray(followedCategories)) user.followedCategories = followedCategories;
     if (Array.isArray(followedTags)) {
