@@ -53,6 +53,12 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+    age: {
+      type: Number,
+      default: null,
+      min: 13,
+      max: 120,
+    },
     ageGroup: {
       type: String,
       trim: true,

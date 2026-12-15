@@ -35,6 +35,24 @@ function normalizePhone(phone) {
   return String(phone || '').replace(/\s+/g, '').trim();
 }
 
+function parseAge(raw) {
+  if (raw === undefined || raw === null || raw === '') return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 13 || n > 120) return null;
+  return Math.round(n);
+}
+
+function deriveAgeGroup(age, fallback = '') {
+  const n = parseAge(age);
+  if (n === null) return fallback;
+  if (n < 18) return '13-17';
+  if (n <= 24) return '18-24';
+  if (n <= 34) return '25-34';
+  if (n <= 44) return '35-44';
+  if (n <= 54) return '45-54';
+  return '55+';
+}
+
 // POST /api/auth/request-otp
 router.post('/request-otp', (req, res) => {
   const phone = normalizePhone(req.body?.phone);
@@ -67,7 +85,8 @@ router.post('/verify-otp', async (req, res, next) => {
         phone,
         authProvider: 'phone_otp',
         name: (name && String(name).trim()) || `Voter ${phone.slice(-4)}`,
-        ageGroup: ageGroup || '',
+        age: parseAge(age),
+        ageGroup: deriveAgeGroup(age, ageGroup || ''),
         gender: gender || '',
         location: place.location,
         country: country || '',
@@ -102,6 +121,7 @@ router.post('/google', async (req, res, next) => {
       name: rawName,
       avatarUrl: rawAvatar,
       googleId: rawGoogleId,
+      age,
       ageGroup,
       gender,
       location,
@@ -151,7 +171,8 @@ router.post('/google', async (req, res, next) => {
         avatarUrl,
         authProvider: 'google',
         name: name || email.split('@')[0],
-        ageGroup: ageGroup || '',
+        age: parseAge(age),
+        ageGroup: deriveAgeGroup(age, ageGroup || ''),
         gender: gender || '',
         location: place.location,
         country: country || '',
@@ -190,6 +211,7 @@ router.post('/send-email-otp', async (req, res, next) => {
       name,
       email: rawEmail,
       password,
+      age = null,
       ageGroup = '',
       gender = '',
       location = '',
@@ -221,7 +243,8 @@ router.post('/send-email-otp', async (req, res, next) => {
         name: displayName,
         email,
         passwordHash: hashPassword(String(password)),
-        ageGroup: ageGroup || '',
+        age: parseAge(age),
+        ageGroup: deriveAgeGroup(age, ageGroup || ''),
         gender: gender || '',
         location: place.location,
         country: country || '',
@@ -284,6 +307,7 @@ router.post('/register', async (req, res, next) => {
       name,
       email: rawEmail,
       password,
+      age = null,
       ageGroup = '',
       gender = '',
       location = '',
@@ -308,7 +332,8 @@ router.post('/register', async (req, res, next) => {
       email,
       authProvider: 'email',
       passwordHash: hashPassword(String(password)),
-      ageGroup: ageGroup || '',
+      age: parseAge(age),
+      ageGroup: deriveAgeGroup(age, ageGroup || ''),
       gender: gender || '',
       location: place.location,
       city: place.city,
@@ -424,7 +449,8 @@ router.post('/social', async (req, res, next) => {
         email: cleanEmail,
         authProvider: provider,
         name: (name && String(name).trim()) || cleanEmail.split('@')[0],
-        ageGroup: ageGroup || '',
+        age: parseAge(age),
+        ageGroup: deriveAgeGroup(age, ageGroup || ''),
         gender: gender || '',
         location: place.location,
         country: country || '',
@@ -456,6 +482,7 @@ router.post('/google', async (req, res, next) => {
       name: rawName,
       avatarUrl: rawAvatar,
       googleId: rawGoogleId,
+      age,
       ageGroup,
       gender,
       location,
@@ -505,7 +532,8 @@ router.post('/google', async (req, res, next) => {
         avatarUrl,
         authProvider: 'google',
         name: name || email.split('@')[0],
-        ageGroup: ageGroup || '',
+        age: parseAge(age),
+        ageGroup: deriveAgeGroup(age, ageGroup || ''),
         gender: gender || '',
         location: place.location,
         country: country || '',
@@ -544,6 +572,7 @@ router.post('/send-email-otp', async (req, res, next) => {
       name,
       email: rawEmail,
       password,
+      age = null,
       ageGroup = '',
       gender = '',
       location = '',
@@ -575,7 +604,8 @@ router.post('/send-email-otp', async (req, res, next) => {
         name: displayName,
         email,
         passwordHash: hashPassword(String(password)),
-        ageGroup: ageGroup || '',
+        age: parseAge(age),
+        ageGroup: deriveAgeGroup(age, ageGroup || ''),
         gender: gender || '',
         location: place.location,
         country: country || '',
@@ -638,6 +668,7 @@ router.post('/register', async (req, res, next) => {
       name,
       email: rawEmail,
       password,
+      age = null,
       ageGroup = '',
       gender = '',
       location = '',
@@ -662,7 +693,8 @@ router.post('/register', async (req, res, next) => {
       email,
       authProvider: 'email',
       passwordHash: hashPassword(String(password)),
-      ageGroup: ageGroup || '',
+      age: parseAge(age),
+      ageGroup: deriveAgeGroup(age, ageGroup || ''),
       gender: gender || '',
       location: place.location,
       city: place.city,
@@ -852,6 +884,7 @@ router.put('/me', requireAuth, async (req, res, next) => {
   try {
     const {
       name,
+      age,
       ageGroup,
       gender,
       location,
@@ -865,7 +898,12 @@ router.put('/me', requireAuth, async (req, res, next) => {
 
     const user = req.user;
     if (name !== undefined && String(name).trim()) user.name = String(name).trim();
-    if (ageGroup !== undefined) user.ageGroup = ageGroup;
+    if (age !== undefined) {
+      const parsedAge = parseAge(age);
+      user.age = parsedAge;
+      if (parsedAge !== null) user.ageGroup = deriveAgeGroup(parsedAge);
+    }
+    if (ageGroup !== undefined && age === undefined) user.ageGroup = ageGroup;
     if (gender !== undefined) user.gender = gender;
     if (location !== undefined) user.location = location;
     if (country !== undefined) user.country = String(country).trim();

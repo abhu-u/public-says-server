@@ -41,8 +41,15 @@ router.post('/', requireAdmin, upload.single('image'), (req, res) => {
   if (!req.file) {
     return res.status(400).json({ error: 'No image file provided' });
   }
+  const proto = String(req.get('x-forwarded-proto') || req.protocol || 'http').split(',')[0].trim();
+  const host = String(req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim();
+  const origin = process.env.API_PUBLIC_URL
+    ? process.env.API_PUBLIC_URL.replace(/\/+$/, '')
+    : host
+    ? `${proto}://${host}`
+    : '';
   res.status(201).json({
-    url: `/uploads/${req.file.filename}`,
+    url: `${origin}/uploads/${req.file.filename}`,
     filename: req.file.filename,
   });
 });
