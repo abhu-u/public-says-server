@@ -58,7 +58,7 @@ router.get('/homepage', optionalAuth, optionalAdminAuth, async (req, res, next) 
       .slice(0, config.heroCount || 5);
 
     const rhsArticles = (config.rhsArticleIds || [])
-      .slice(0, 4)
+      .slice(0, 3)
       .map((id) => (id ? articleMap.get(String(id)) || null : null));
 
     const categoryHighlights = (config.categoryHighlights || []).map((ch) => ({
@@ -112,7 +112,7 @@ router.put('/homepage', requireAdmin, async (req, res, next) => {
           key: 'homepage',
           heroCount: clampedCount,
           heroArticleIds: Array.isArray(heroArticleIds) ? heroArticleIds.slice(0, 5) : [],
-          rhsArticleIds: Array.isArray(rhsArticleIds) ? rhsArticleIds.slice(0, 4) : [],
+          rhsArticleIds: Array.isArray(rhsArticleIds) ? rhsArticleIds.slice(0, 3) : [],
           categoryHighlights: Array.isArray(categoryHighlights)
             ? categoryHighlights.map((ch) => ({
                 categoryId: ch.categoryId,
