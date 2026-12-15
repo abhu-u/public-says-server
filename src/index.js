@@ -40,6 +40,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 import { requireAdmin } from './utils/adminAuth.js';
+import { apiLimiter, authLimiter, uploadLimiter } from './utils/rateLimit.js';
 
 const app = express();
 app.set('trust proxy', 1);
@@ -53,6 +54,11 @@ app.use('/uploads', express.static(path.resolve(__dirname, '../uploads')));
 app.get('/api/health', (req, res) => {
   res.json({ ok: true, dbState: mongoose.connection.readyState });
 });
+
+app.use('/api', apiLimiter);
+app.use('/api/auth', authLimiter);
+app.use('/api/admin-auth', authLimiter);
+app.use('/api/upload', uploadLimiter);
 
 app.get('/api/dashboard', requireAdmin, async (req, res, next) => {
   try {
