@@ -8,6 +8,12 @@ const userSchema = new mongoose.Schema(
       default: 'Public Says Reader',
       maxlength: 100,
     },
+    username: {
+      type: String,
+      trim: true,
+      default: '',
+      maxlength: 50,
+    },
     phone: {
       type: String,
       trim: true,

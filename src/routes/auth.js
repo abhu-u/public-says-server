@@ -14,6 +14,7 @@ import {
   isSmtpConfigured,
 } from '../utils/mailer.js';
 import { lookupGeoFromRequest, placeFromRequest } from '../utils/geoip.js';
+import { basename } from 'path/win32';
 
 const router = express.Router();
 
@@ -99,8 +100,8 @@ router.post('/verify-otp', async (req, res, next) => {
       if (ageGroup !== undefined) user.ageGroup = ageGroup;
       if (gender !== undefined) user.gender = gender;
       if (location !== undefined) user.location = location;
-    if (country !== undefined) user.country = String(country).trim();
-    if (city !== undefined) user.city = String(city).trim();
+      if (country !== undefined) user.country = String(country).trim();
+      if (city !== undefined) user.city = String(city).trim();
       if (consentGiven !== undefined) user.consentGiven = Boolean(consentGiven);
       await user.save();
     }
@@ -119,6 +120,7 @@ router.post('/google', async (req, res, next) => {
       credential,
       email: rawEmail,
       name: rawName,
+      username,
       avatarUrl: rawAvatar,
       googleId: rawGoogleId,
       age,
@@ -139,69 +141,69 @@ router.post('/google', async (req, res, next) => {
       const verifyRes = await fetch(
         `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`
       );
-      if (!verifyRes.ok) {
-        return res.status(401).json({ error: 'Invalid Google credential' });
-      }
-      const info = await verifyRes.json();
-      const expectedClientId = String(process.env.GOOGLE_CLIENT_ID || '').trim();
-      if (expectedClientId && String(info.aud || '').trim() !== expectedClientId) {
-        return res.status(401).json({ error: 'Google token audience mismatch' });
-      }
-      if (info.email_verified !== 'true' && info.email_verified !== true) {
-        return res.status(401).json({ error: 'Google account email is not verified' });
-      }
-      email = String(info.email || '').trim().toLowerCase();
-      name = String(info.name || name || email.split('@')[0]).trim();
-      avatarUrl = String(info.picture || '').trim();
-      googleId = String(info.sub || '').trim();
+    if (!verifyRes.ok) {
+      return res.status(401).json({ error: 'Invalid Google credential' });
     }
-
-    if (!email) {
-      return res.status(400).json({ error: 'Google email is required' });
+    const info = await verifyRes.json();
+    const expectedClientId = String(process.env.GOOGLE_CLIENT_ID || '').trim();
+    if (expectedClientId && String(info.aud || '').trim() !== expectedClientId) {
+      return res.status(401).json({ error: 'Google token audience mismatch' });
     }
-
-    let user = await User.findOne({ $or: [{ email }, ...(googleId ? [{ googleId }] : [])] });
-    let isNew = false;
-    if (!user) {
-      isNew = true;
-      const place = await placeFromRequest(req, location);
-      user = await User.create({
-        email,
-        googleId: googleId || undefined,
-        avatarUrl,
-        authProvider: 'google',
-        name: name || email.split('@')[0],
-        age: parseAge(age),
-        ageGroup: deriveAgeGroup(age, ageGroup || ''),
-        gender: gender || '',
-        location: place.location,
-        country: country || '',
-        city: (city && String(city).trim()) || place.city,
-        consentGiven: Boolean(consentGiven),
-        isVerified: true,
-      });
-    } else {
-      if (user.isActive === false) {
-        return res.status(403).json({ error: 'This account has been deactivated' });
-      }
-      if (googleId && !user.googleId) user.googleId = googleId;
-      if (avatarUrl && !user.avatarUrl) user.avatarUrl = avatarUrl;
-      if (name && !user.name) user.name = name;
-      if (location) user.location = location;
-      if (country) user.country = country;
-      if (city) user.city = city;
-      await user.save();
+    if (info.email_verified !== 'true' && info.email_verified !== true) {
+      return res.status(401).json({ error: 'Google account email is not verified' });
     }
-
-    if (isNew) {
-      sendWelcomeEmail({ to: email, name: user.name }).catch(() => {});
-    }
-
-    const token = signToken(user._id);
-    res.json({ token, user, isNew });
-  } catch (err) {
-    next(err);
+    email = String(info.email || '').trim().toLowerCase();
+    name = String(info.name || name || email.split('@')[0]).trim();
+    avatarUrl = String(info.picture || '').trim();
+    googleId = String(info.sub || '').trim();
   }
+
+  if (!email) {
+    return res.status(400).json({ error: 'Google email is required' });
+  }
+
+  let user = await User.findOne({ $or: [{ email }, ...(googleId ? [{ googleId }] : [])] });
+  let isNew = false;
+  if (!user) {
+    isNew = true;
+    const place = await placeFromRequest(req, location);
+    user = await User.create({
+      email,
+      googleId: googleId || undefined,
+      avatarUrl,
+      authProvider: 'google',
+      name: name || email.split('@')[0],
+      age: parseAge(age),
+      ageGroup: deriveAgeGroup(age, ageGroup || ''),
+      gender: gender || '',
+      location: place.location,
+      country: country || '',
+      city: (city && String(city).trim()) || place.city,
+      consentGiven: Boolean(consentGiven),
+      isVerified: true,
+    });
+  } else {
+    if (user.isActive === false) {
+      return res.status(403).json({ error: 'This account has been deactivated' });
+    }
+    if (googleId && !user.googleId) user.googleId = googleId;
+    if (avatarUrl && !user.avatarUrl) user.avatarUrl = avatarUrl;
+    if (name && !user.name) user.name = name;
+    if (location) user.location = location;
+    if (country) user.country = country;
+    if (city) user.city = city;
+    await user.save();
+  }
+
+  if (isNew) {
+    sendWelcomeEmail({ to: email, name: user.name }).catch(() => { });
+  }
+
+  const token = signToken(user._id);
+  res.json({ token, user, isNew });
+} catch (err) {
+  next(err);
+}
 });
 
 // POST /api/auth/send-email-otp - Send 6-digit verification code before creating account
@@ -241,6 +243,7 @@ router.post('/send-email-otp', async (req, res, next) => {
       expiresAt: Date.now() + 10 * 60 * 1000,
       payload: {
         name: displayName,
+        username: (username && String(username).trim()) || '',
         email,
         passwordHash: hashPassword(String(password)),
         age: parseAge(age),
@@ -290,7 +293,7 @@ router.post('/verify-email-otp', async (req, res, next) => {
     });
     emailOtpStore.delete(email);
 
-    sendWelcomeEmail({ to: email, name: user.name }).catch(() => {});
+    sendWelcomeEmail({ to: email, name: user.name }).catch(() => { });
     const token = signToken(user._id);
     const safeUser = user.toObject();
     delete safeUser.passwordHash;
@@ -329,6 +332,7 @@ router.post('/register', async (req, res, next) => {
     const place = await placeFromRequest(req, location);
     const user = await User.create({
       name: (name && String(name).trim()) || email.split('@')[0],
+      username: (username && String(username).trim()) || '',
       email,
       authProvider: 'email',
       passwordHash: hashPassword(String(password)),
@@ -340,7 +344,7 @@ router.post('/register', async (req, res, next) => {
       consentGiven: Boolean(consentGiven),
       isVerified: true,
     });
-    sendWelcomeEmail({ to: email, name: user.name }).catch(() => {});
+    sendWelcomeEmail({ to: email, name: user.name }).catch(() => { });
     const token = signToken(user._id);
     const safeUser = user.toObject();
     delete safeUser.passwordHash;
@@ -398,7 +402,7 @@ router.post('/forgot-password', async (req, res, next) => {
       name: user.name,
       resetUrl: `${origin}/reset-password?token=${resetToken}`,
       token: resetToken,
-    }).catch(() => {});
+    }).catch(() => { });
 
     res.json({ sent: true });
   } catch (err) {
@@ -532,6 +536,7 @@ router.post('/google', async (req, res, next) => {
         avatarUrl,
         authProvider: 'google',
         name: name || email.split('@')[0],
+        username: (username && String(username).trim()) || '',
         age: parseAge(age),
         ageGroup: deriveAgeGroup(age, ageGroup || ''),
         gender: gender || '',
@@ -548,6 +553,7 @@ router.post('/google', async (req, res, next) => {
       if (googleId && !user.googleId) user.googleId = googleId;
       if (avatarUrl && !user.avatarUrl) user.avatarUrl = avatarUrl;
       if (name && !user.name) user.name = name;
+      if (username && String(username).trim()) user.username = String(username).trim();
       if (location) user.location = location;
       if (country) user.country = country;
       if (city) user.city = city;
@@ -555,7 +561,7 @@ router.post('/google', async (req, res, next) => {
     }
 
     if (isNew) {
-      sendWelcomeEmail({ to: email, name: user.name }).catch(() => {});
+      sendWelcomeEmail({ to: email, name: user.name }).catch(() => { });
     }
 
     const token = signToken(user._id);
@@ -602,6 +608,7 @@ router.post('/send-email-otp', async (req, res, next) => {
       expiresAt: Date.now() + 10 * 60 * 1000,
       payload: {
         name: displayName,
+        username: (username && String(username).trim()) || '',
         email,
         passwordHash: hashPassword(String(password)),
         age: parseAge(age),
@@ -651,7 +658,7 @@ router.post('/verify-email-otp', async (req, res, next) => {
     });
     emailOtpStore.delete(email);
 
-    sendWelcomeEmail({ to: email, name: user.name }).catch(() => {});
+    sendWelcomeEmail({ to: email, name: user.name }).catch(() => { });
     const token = signToken(user._id);
     const safeUser = user.toObject();
     delete safeUser.passwordHash;
@@ -690,6 +697,7 @@ router.post('/register', async (req, res, next) => {
     const place = await placeFromRequest(req, location);
     const user = await User.create({
       name: (name && String(name).trim()) || email.split('@')[0],
+      username: (username && String(username).trim()) || '',
       email,
       authProvider: 'email',
       passwordHash: hashPassword(String(password)),
@@ -701,7 +709,7 @@ router.post('/register', async (req, res, next) => {
       consentGiven: Boolean(consentGiven),
       isVerified: true,
     });
-    sendWelcomeEmail({ to: email, name: user.name }).catch(() => {});
+    sendWelcomeEmail({ to: email, name: user.name }).catch(() => { });
     const token = signToken(user._id);
     const safeUser = user.toObject();
     delete safeUser.passwordHash;
@@ -759,7 +767,7 @@ router.post('/forgot-password', async (req, res, next) => {
       name: user.name,
       resetUrl: `${origin}/reset-password?token=${resetToken}`,
       token: resetToken,
-    }).catch(() => {});
+    }).catch(() => { });
 
     res.json({ sent: true });
   } catch (err) {
@@ -884,6 +892,7 @@ router.put('/me', requireAuth, async (req, res, next) => {
   try {
     const {
       name,
+      username,
       age,
       ageGroup,
       gender,
@@ -898,6 +907,7 @@ router.put('/me', requireAuth, async (req, res, next) => {
 
     const user = req.user;
     if (name !== undefined && String(name).trim()) user.name = String(name).trim();
+    if (username !== undefined) user.username = String(username).trim();
     if (age !== undefined) {
       const parsedAge = parseAge(age);
       user.age = parsedAge;

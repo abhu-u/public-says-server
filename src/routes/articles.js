@@ -180,6 +180,7 @@ router.post('/', requireAdmin, async (req, res, next) => {
       excerpt = '',
       content = '',
       featuredImage = '',
+      featuredImageFit = 'contain',
       galleryImages = [],
       youtubeUrl = '',
       categoryId,
@@ -219,6 +220,9 @@ router.post('/', requireAdmin, async (req, res, next) => {
       excerpt: String(excerpt).trim(),
       content: sanitizeArticleBody(content),
       featuredImage: String(featuredImage || '').trim(),
+      featuredImageFit: ['contain', 'fill', 'cover'].includes(featuredImageFit)
+        ? featuredImageFit
+        : 'contain',
       galleryImages: Array.isArray(galleryImages)
         ? galleryImages.map((u) => String(u || '').trim()).filter(Boolean)
         : [],
@@ -254,6 +258,7 @@ router.put('/:id', requireAdmin, async (req, res, next) => {
       excerpt,
       content,
       featuredImage,
+      featuredImageFit,
       galleryImages,
       youtubeUrl,
       categoryId,
@@ -276,6 +281,9 @@ router.put('/:id', requireAdmin, async (req, res, next) => {
     if (excerpt !== undefined) article.excerpt = String(excerpt).trim();
     if (content !== undefined) article.content = sanitizeArticleBody(content);
     if (featuredImage !== undefined) article.featuredImage = String(featuredImage || '').trim();
+    if (featuredImageFit !== undefined && ['contain', 'fill', 'cover'].includes(featuredImageFit)) {
+      article.featuredImageFit = featuredImageFit;
+    }
     if (galleryImages !== undefined) {
       article.galleryImages = Array.isArray(galleryImages)
         ? galleryImages.map((u) => String(u || '').trim()).filter(Boolean)

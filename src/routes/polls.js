@@ -140,6 +140,7 @@ function buildPollPayload(body) {
         votingSettings.minVotesToShowCharts !== ''
           ? Math.max(0, parseInt(votingSettings.minVotesToShowCharts, 10) || 0)
           : null,
+      showInsightsToViewers: Boolean(votingSettings.showInsightsToViewers),
     },
     correctAnswerConfig: {
       correctOptionId: resolvedCorrectId,
@@ -636,11 +637,12 @@ router.get('/:id/analytics', optionalAuth, optionalAdminAuth, async (req, res, n
     const resultsVisible = computeResultsVisible(poll, isAdmin);
     const chartsVisible = computeChartsVisible(poll, totalVotes, isAdmin);
 
-    if (!isAdmin && (!resultsVisible || !chartsVisible)) {
+    if (!isAdmin && (!resultsVisible || !chartsVisible || !poll.votingSettings?.showInsightsToViewers)) {
       return res.json({
         hidden: true,
         resultsVisible,
         chartsVisible,
+        insightsDisabled: !poll.votingSettings?.showInsightsToViewers,
         chartsDisabled: Boolean(poll.votingSettings?.chartsDisabled),
         minVotesToShowCharts: poll.votingSettings?.minVotesToShowCharts || null,
         resultsVisibility: getResultsVisibilityMode(poll),
@@ -1050,6 +1052,7 @@ router.get('/:id/analytics', optionalAuth, optionalAdminAuth, async (req, res, n
 
     res.json({
       hidden: false,
+      question: poll.question,
       options: optionsSummary,
       timeline,
       switchFlow: {

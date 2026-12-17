@@ -29,6 +29,11 @@ const articleSchema = new mongoose.Schema(
       type: String,
       default: '',
     },
+    featuredImageFit: {
+      type: String,
+      enum: ['contain', 'fill', 'cover'],
+      default: 'contain',
+    },
     galleryImages: {
       type: [String],
       default: [],
