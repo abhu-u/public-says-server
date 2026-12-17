@@ -1,14 +1,18 @@
 import { Resvg } from '@resvg/resvg-js';
+import { isPollClosedNow } from './pollVisibility.js';
 
+const CORRECT_OPTION_COLOR = '#10B981';
+
+// Regular option palette excludes green so green highlights only the revealed correct answer
 const POLL_OPTION_COLORS = [
-  '#FF5A00',
-  '#001A4D',
-  '#10B981',
   '#FF2F75',
+  '#001A4D',
+  '#FF5A00',
   '#0EA5E9',
   '#8B5CF6',
   '#F59E0B',
-  '#14B8A6',
+  '#6366F1',
+  '#FD4040',
 ];
 
 const LOGO_SVG_DEFS = `<linearGradient id="psLogoGi" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="513.5" y2="0"><stop offset="0" stop-color="#FF5A00"/><stop offset=".5" stop-color="#FD4040"/><stop offset="1" stop-color="#FF2F75"/></linearGradient><linearGradient id="psLogoGw" gradientUnits="userSpaceOnUse" x1="580" y1="0" x2="1494" y2="0"><stop offset="0" stop-color="#FF5A00"/><stop offset=".5" stop-color="#FD4040"/><stop offset="1" stop-color="#FF2F75"/></linearGradient>`;
@@ -124,7 +128,25 @@ export function renderPollOgPng(poll, shareLabel = 'publicsays.com') {
     Boolean(poll.isPredictionPoll) ||
     (poll.correctAnswerConfig?.revealMode && poll.correctAnswerConfig.revealMode !== 'none') ||
     Boolean(poll.correctAnswerConfig?.correctOptionId);
-  const badgeText = isPrediction ? 'Prediction Poll' : 'Live Community Poll';
+  const isClosed = Boolean(poll.isClosed || isPollClosedNow(poll));
+  const resultsPublic = isClosed && !poll.resultsHidden;
+  const showResults = resultsPublic && !poll.chartsHidden;
+  const revealedCorrectId =
+    resultsPublic &&
+    poll.isAnswerRevealed &&
+    poll.correctAnswerConfig?.correctOptionId
+      ? String(poll.correctAnswerConfig.correctOptionId)
+      : null;
+
+  const badgeText = isPrediction
+    ? isClosed
+      ? 'Prediction Poll · Closed'
+      : 'Prediction Poll'
+    : isClosed
+      ? resultsPublic
+        ? 'Closed Poll · Results'
+        : 'Closed Poll'
+      : 'Live Community Poll';
 
   const qLines = wrapChars(poll.question || 'Community Poll', 56, 2);
   let y = 166;
@@ -145,22 +167,74 @@ export function renderPollOgPng(poll, shareLabel = 'publicsays.com') {
     Math.floor((availableH - rowGap * Math.max(0, options.length - 1)) / Math.max(1, options.length))
   );
 
+  const totalVotes = Number(poll.totalVotes || 0);
   const optionsSvg = options
     .map((opt, idx) => {
       const rowY = startY + idx * (rowH + rowGap);
-      const label = escapeXml(String(opt.text || '').slice(0, 54));
+      const isCorrect = Boolean(revealedCorrectId && String(opt._id) === revealedCorrectId);
+      const pct =
+        typeof opt.percentage === 'number'
+          ? opt.percentage
+          : totalVotes > 0
+            ? Math.round(((opt.votes || 0) / totalVotes) * 100)
+            : 0;
+      const barColor = isCorrect
+        ? CORRECT_OPTION_COLOR
+        : POLL_OPTION_COLORS[idx % POLL_OPTION_COLORS.length];
+      const maxLabelChars = showResults || (resultsPublic && isCorrect) ? 40 : 54;
+      const label = escapeXml(String(opt.text || '').slice(0, maxLabelChars));
       const labelY = rowY + rowH / 2 + 7;
 
-      return `<rect x="84" y="${rowY}" width="1032" height="${rowH}" rx="14" fill="#F7F8FC" stroke="#E4E8F2" stroke-width="1.5"/>
-  <text x="108" y="${labelY}" font-family="Segoe UI, Arial, sans-serif" font-size="19" font-weight="600" fill="#001A4D">${label}</text>`;
+      const fillBg = isCorrect && resultsPublic ? '#ECFDF5' : '#F7F8FC';
+      const strokeColor = isCorrect && resultsPublic ? '#10B981' : '#E4E8F2';
+      const fillW = showResults && pct > 0 ? Math.max(24, Math.round((1032 * pct) / 100)) : 0;
+      const clipId = `optClip${idx}`;
+
+      const barFillSvg =
+        fillW > 0
+          ? `<clipPath id="${clipId}"><rect x="84" y="${rowY}" width="1032" height="${rowH}" rx="14"/></clipPath>
+  <rect x="84" y="${rowY}" width="${fillW}" height="${rowH}" fill="${barColor}" opacity="0.14" clip-path="url(#${clipId})"/>`
+          : '';
+
+      const pctSvg = showResults
+        ? `<text x="1092" y="${labelY}" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700" fill="#001A4D">${pct}%</text>`
+        : '';
+
+      const correctPillX = showResults ? 876 : 950;
+      const correctPillSvg =
+        resultsPublic && isCorrect
+          ? `<rect x="${correctPillX}" y="${rowY + rowH / 2 - 14}" width="138" height="28" rx="14" fill="#10B981"/>
+  <text x="${correctPillX + 69}" y="${rowY + rowH / 2 + 5}" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#FFFFFF">✓ Correct Answer</text>`
+          : '';
+
+      return `<rect x="84" y="${rowY}" width="1032" height="${rowH}" rx="14" fill="${fillBg}" stroke="${strokeColor}" stroke-width="${isCorrect && resultsPublic ? '2' : '1.5'}"/>
+  ${barFillSvg}
+  <circle cx="108" cy="${rowY + rowH / 2}" r="6" fill="${barColor}"/>
+  <text x="126" y="${labelY}" font-family="Segoe UI, Arial, sans-serif" font-size="19" font-weight="600" fill="#001A4D">${label}</text>
+  ${correctPillSvg}
+  ${pctSvg}`;
     })
     .join('\n  ');
+
+  const footerText = resultsPublic
+    ? revealedCorrectId
+      ? `Final results & correct answer · ${shareLabel}`
+      : `Final results · ${shareLabel}`
+    : isClosed
+      ? `Poll closed · ${shareLabel}`
+      : `Vote & join the discussion · ${shareLabel}`;
+
+  const ctaText = resultsPublic
+    ? 'View Results →'
+    : isClosed
+      ? 'View Poll →'
+      : 'Cast Your Vote →';
 
   const svg = buildCardShell({
     badgeText,
     bodySvg: `${questionSvg}\n  ${optionsSvg}`,
-    footerText: `Vote & join the discussion · ${shareLabel}`,
-    ctaText: 'Cast Your Vote →',
+    footerText,
+    ctaText,
   });
 
   return svgToPng(svg);

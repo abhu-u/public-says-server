@@ -47,3 +47,26 @@ export function computeChartsVisible(poll, totalVotes, isAdmin = false) {
   if (min === null || min === undefined || min === 0) return true;
   return totalVotes >= min;
 }
+
+export function computeAnswerRevealed(poll, hasVoted = false, isAdmin = false) {
+  if (!poll) return false;
+  const mode = poll.correctAnswerConfig?.revealMode || 'none';
+  const hasCorrect = Boolean(poll.correctAnswerConfig?.correctOptionId);
+  if (!hasCorrect || mode === 'none') return false;
+  if (isAdmin) return true;
+
+  const closed = isPollClosedNow(poll);
+  const resultsVisible = computeResultsVisible(poll, false);
+  if (!resultsVisible) return false;
+
+  if (mode === 'immediate') {
+    return Boolean(hasVoted) || closed;
+  }
+  if (mode === 'scheduled') {
+    const revealAt = poll.correctAnswerConfig?.revealAt
+      ? new Date(poll.correctAnswerConfig.revealAt)
+      : null;
+    return Boolean(revealAt && new Date() >= revealAt);
+  }
+  return false;
+}

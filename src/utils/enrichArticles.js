@@ -1,7 +1,11 @@
 import Article from '../models/Article.js';
 import Comment from '../models/Comment.js';
 import Vote from '../models/Vote.js';
-import { computeChartsVisible, computeResultsVisible } from './pollVisibility.js';
+import {
+  computeAnswerRevealed,
+  computeChartsVisible,
+  computeResultsVisible,
+} from './pollVisibility.js';
 
 /**
  * Enrich populated article documents with active comment counts,
@@ -64,12 +68,11 @@ export async function enrichArticlesWithPollStats(articles, userId = null) {
     const revealMode = art.pollId.correctAnswerConfig?.revealMode || 'none';
     const isPredictionPoll =
       revealMode !== 'none' || Boolean(art.pollId.correctAnswerConfig?.correctOptionId);
-    const revealAt = art.pollId.correctAnswerConfig?.revealAt
-      ? new Date(art.pollId.correctAnswerConfig.revealAt)
-      : null;
-    const isAnswerRevealed =
-      (revealMode === 'immediate' && Boolean(userVoteOptionId)) ||
-      (revealMode === 'scheduled' && Boolean(revealAt && new Date() >= revealAt));
+    const isAnswerRevealed = computeAnswerRevealed(
+      art.pollId,
+      Boolean(userVoteOptionId),
+      false
+    );
 
     const correctAnswerConfig = isAnswerRevealed
       ? art.pollId.correctAnswerConfig

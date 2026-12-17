@@ -11,6 +11,7 @@ import { parsePagination, paginatedResponse } from '../utils/paginate.js';
 import { optionalAuth, requireAuth } from '../utils/auth.js';
 import { optionalAdminAuth, requireAdmin } from '../utils/adminAuth.js';
 import {
+  computeAnswerRevealed,
   computeChartsVisible,
   computeResultsVisible,
   getResultsVisibilityMode,
@@ -335,11 +336,7 @@ async function buildSinglePollResponse(poll, { isAdmin = false, user = null, vot
   const mode = poll.correctAnswerConfig?.revealMode || 'none';
   const hasCorrectAnswer =
     mode !== 'none' || Boolean(poll.correctAnswerConfig?.correctOptionId);
-  const revealAt = poll.correctAnswerConfig?.revealAt ? new Date(poll.correctAnswerConfig.revealAt) : null;
-  const isAnswerRevealed =
-    isAdmin ||
-    (mode === 'immediate' && Boolean(userVote)) ||
-    (mode === 'scheduled' && revealAt && new Date() >= revealAt);
+  const isAnswerRevealed = computeAnswerRevealed(poll, Boolean(userVote), isAdmin);
 
   const correctAnswerConfig = isAnswerRevealed
     ? poll.correctAnswerConfig
@@ -929,12 +926,6 @@ router.get('/:id/analytics', optionalAuth, optionalAdminAuth, async (req, res, n
 
     // Determine if poll has a defined & revealed correct answer
     const answerMode = poll.correctAnswerConfig?.revealMode || 'none';
-    const revealAt = poll.correctAnswerConfig?.revealAt
-      ? new Date(poll.correctAnswerConfig.revealAt)
-      : null;
-    const isClosed =
-      poll.status !== 'Active' ||
-      (poll.votingSettings?.closesAt && new Date() > new Date(poll.votingSettings.closesAt));
     const userActorKey = req.user ? `user_${req.user._id}` : null;
     const userActorAlt = req.user ? String(req.user._id) : null;
     const userFinalOptId =
@@ -942,10 +933,7 @@ router.get('/:id/analytics', optionalAuth, optionalAdminAuth, async (req, res, n
       (userActorKey && currentActorOption.get(userActorKey)) ||
       null;
     const hasUserVoted = Boolean(userFinalOptId);
-    const isAnswerRevealed =
-      isAdmin ||
-      (answerMode === 'immediate' && (hasUserVoted || isClosed)) ||
-      (answerMode === 'scheduled' && revealAt && new Date() >= revealAt);
+    const isAnswerRevealed = computeAnswerRevealed(poll, hasUserVoted, isAdmin);
 
     let answerInsight = null;
     let answerPending = null;

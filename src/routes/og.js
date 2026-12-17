@@ -4,7 +4,12 @@ import Poll from '../models/Poll.js';
 import Article from '../models/Article.js';
 import Event from '../models/Event.js';
 import Vote from '../models/Vote.js';
-import { computeChartsVisible, computeResultsVisible } from '../utils/pollVisibility.js';
+import {
+  computeAnswerRevealed,
+  computeChartsVisible,
+  computeResultsVisible,
+  isPollClosedNow,
+} from '../utils/pollVisibility.js';
 import { renderArticleOgPng, renderEventOgPng, renderPollOgPng } from '../utils/ogCard.js';
 import { getBaseUrl } from '../utils/ogMeta.js';
 
@@ -23,19 +28,42 @@ async function loadEnrichedPollForOg(pollId) {
   let totalVotes = 0;
   for (const c of countsMap.values()) totalVotes += c;
 
+  const isClosed = isPollClosedNow(poll);
   const resultsVisible = computeResultsVisible(poll, false);
   const chartsVisible = computeChartsVisible(poll, totalVotes, false);
+  const isAnswerRevealed = computeAnswerRevealed(poll, false, false);
 
-  const options = (poll.options || []).map((opt) => ({
-    ...opt,
-    votes: resultsVisible && chartsVisible ? countsMap.get(String(opt._id)) || 0 : 0,
-  }));
+  const options = (poll.options || []).map((opt) => {
+    const count = resultsVisible && chartsVisible ? countsMap.get(String(opt._id)) || 0 : 0;
+    const pct =
+      resultsVisible && chartsVisible && totalVotes > 0
+        ? Math.round((count / totalVotes) * 100)
+        : 0;
+    return {
+      ...opt,
+      votes: count,
+      percentage: pct,
+    };
+  });
+
+  const correctAnswerConfig = isAnswerRevealed
+    ? poll.correctAnswerConfig
+    : {
+        revealMode: poll.correctAnswerConfig?.revealMode || 'none',
+        revealAt: poll.correctAnswerConfig?.revealAt || null,
+        correctOptionId: null,
+      };
 
   return {
     ...poll,
     options,
-    totalVotes,
+    correctAnswerConfig,
+    isClosed,
+    isAnswerRevealed,
+    totalVotes: resultsVisible && chartsVisible ? totalVotes : 0,
+    resultsVisible,
     resultsHidden: !resultsVisible,
+    chartsVisible,
     chartsHidden: !chartsVisible,
   };
 }
