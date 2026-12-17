@@ -7,12 +7,41 @@ import { requireAdmin } from '../utils/adminAuth.js';
 
 const router = express.Router();
 
+async function ensureHomeCategory() {
+  const existing = await Category.findOne({ $or: [{ isSystem: true }, { slug: 'home' }] }).lean();
+  if (existing) {
+    if (!existing.isSystem) {
+      await Category.updateOne({ _id: existing._id }, { $set: { isSystem: true } });
+    }
+    return;
+  }
+  const firstCat = await Category.findOne().sort({ order: 1 }).lean();
+  const initialOrder = firstCat ? firstCat.order - 1 : 0;
+  try {
+    await Category.create({
+      name: 'Home',
+      slug: 'home',
+      description: 'Main homepage navigation link',
+      order: initialOrder,
+      isActive: true,
+      isSystem: true,
+    });
+  } catch (err) {
+    if (err.code !== 11000) throw err;
+  }
+}
+
 // GET /api/categories - List all categories ordered by priority (optional pagination & search)
 router.get('/', async (req, res, next) => {
   try {
-    const { search, activeOnly } = req.query;
+    await ensureHomeCategory();
+    const { search, activeOnly, excludeSystem } = req.query;
     const filter = {};
     if (activeOnly === 'true') filter.isActive = true;
+    if (excludeSystem === 'true') {
+      filter.isSystem = { $ne: true };
+      filter.slug = { $ne: 'home' };
+    }
     if (search && search.trim()) {
       const regex = new RegExp(search.trim(), 'i');
       filter.$or = [{ name: regex }, { description: regex }];
@@ -127,7 +156,7 @@ router.put('/:id', requireAdmin, async (req, res, next) => {
       if (!name.trim()) {
         return res.status(400).json({ error: 'Category name cannot be empty' });
       }
-      if (name.trim() !== category.name) {
+      if (!category.isSystem && category.slug !== 'home' && name.trim() !== category.name) {
         category.slug = await generateUniqueSlug(Category, name, category._id);
       }
       category.name = name.trim();
@@ -149,6 +178,11 @@ router.delete('/:id', requireAdmin, async (req, res, next) => {
     const category = await Category.findById(req.params.id);
     if (!category) {
       return res.status(404).json({ error: 'Category not found' });
+    }
+    if (category.isSystem || category.slug === 'home') {
+      return res.status(403).json({
+        error: 'The Home navigation item cannot be deleted. You can hide it from the navigation bar instead.',
+      });
     }
 
     const articleCount = await Article.countDocuments({ categoryId: category._id });

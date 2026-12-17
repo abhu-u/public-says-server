@@ -11,17 +11,21 @@ const router = express.Router();
 // GET /api/site-config/homepage
 router.get('/homepage', optionalAuth, optionalAdminAuth, async (req, res, next) => {
   try {
+    res.set('Cache-Control', 'no-store');
     const isAdmin = req.query.admin === 'true' && Boolean(req.admin);
     let config = await SiteConfig.findOne({ key: 'homepage' }).lean();
     if (!config) {
       config = {
         key: 'homepage',
         heroCount: 5,
+        categoryHeroCount: 5,
+        categoryHeroCounts: {},
         heroArticleIds: [],
         rhsArticleIds: [],
         categoryHighlights: [],
         categoryPopular: [],
         highlightedEventId: null,
+        popularPostsLimit: 10,
       };
     }
 
@@ -64,19 +68,33 @@ router.get('/homepage', optionalAuth, optionalAdminAuth, async (req, res, next) 
     const categoryHighlights = (config.categoryHighlights || []).map((ch) => ({
       categoryId: ch.categoryId,
       articles: (ch.articleIds || [])
-        .slice(0, 4)
+        .slice(0, 5)
         .map((id) => (id ? articleMap.get(String(id)) || null : null)),
     }));
 
     const categoryPopular = (config.categoryPopular || []).map((ch) => ({
       categoryId: ch.categoryId,
       articles: (ch.articleIds || [])
-        .slice(0, 3)
+        .slice(0, 4)
         .map((id) => (id ? articleMap.get(String(id)) || null : null)),
     }));
 
+    const rawCounts =
+      config.categoryHeroCounts instanceof Map
+        ? Object.fromEntries(config.categoryHeroCounts.entries())
+        : config.categoryHeroCounts || {};
+    const categoryHeroCounts = {};
+    for (const [cid, val] of Object.entries(rawCounts)) {
+      const parsed = parseInt(val, 10);
+      if (cid && !Number.isNaN(parsed)) {
+        categoryHeroCounts[String(cid)] = Math.min(5, Math.max(1, parsed));
+      }
+    }
+
     res.json({
       heroCount: config.heroCount || 5,
+      categoryHeroCount: config.categoryHeroCount || 5,
+      categoryHeroCounts,
       heroArticleIds: (config.heroArticleIds || []).filter(Boolean).map(String),
       rhsArticleIds: (config.rhsArticleIds || []).map((id) => (id ? String(id) : null)),
       categoryHighlights,
@@ -85,6 +103,7 @@ router.get('/homepage', optionalAuth, optionalAdminAuth, async (req, res, next) 
       rhsArticles,
       highlightedEventId: config.highlightedEventId ? String(config.highlightedEventId) : null,
       highlightedEvent: highlightedEvent || null,
+      popularPostsLimit: config.popularPostsLimit ?? 10,
     });
   } catch (err) {
     next(err);
@@ -96,14 +115,28 @@ router.put('/homepage', requireAdmin, async (req, res, next) => {
   try {
     const {
       heroCount = 5,
+      categoryHeroCount = 5,
+      categoryHeroCounts = {},
       heroArticleIds = [],
       rhsArticleIds = [],
       categoryHighlights = [],
       categoryPopular = [],
       highlightedEventId = null,
+      popularPostsLimit = 10,
     } = req.body || {};
 
-    const clampedCount = Math.min(5, Math.max(4, parseInt(heroCount, 10) || 5));
+    const clampedCount = Math.min(5, Math.max(1, parseInt(heroCount, 10) || 5));
+    const clampedCategoryHeroCount = Math.min(5, Math.max(1, parseInt(categoryHeroCount, 10) || 5));
+    const clampedPopularLimit = Math.min(25, Math.max(3, parseInt(popularPostsLimit, 10) || 10));
+    const sanitizedCatCounts = {};
+    if (categoryHeroCounts && typeof categoryHeroCounts === 'object') {
+      for (const [cid, val] of Object.entries(categoryHeroCounts)) {
+        const parsed = parseInt(val, 10);
+        if (cid && !Number.isNaN(parsed)) {
+          sanitizedCatCounts[String(cid)] = Math.min(5, Math.max(1, parsed));
+        }
+      }
+    }
 
     const updated = await SiteConfig.findOneAndUpdate(
       { key: 'homepage' },
@@ -111,21 +144,24 @@ router.put('/homepage', requireAdmin, async (req, res, next) => {
         $set: {
           key: 'homepage',
           heroCount: clampedCount,
+          categoryHeroCount: clampedCategoryHeroCount,
+          categoryHeroCounts: sanitizedCatCounts,
           heroArticleIds: Array.isArray(heroArticleIds) ? heroArticleIds.slice(0, 5) : [],
           rhsArticleIds: Array.isArray(rhsArticleIds) ? rhsArticleIds.slice(0, 3) : [],
           categoryHighlights: Array.isArray(categoryHighlights)
             ? categoryHighlights.map((ch) => ({
                 categoryId: ch.categoryId,
-                articleIds: Array.isArray(ch.articleIds) ? ch.articleIds.slice(0, 4) : [],
+                articleIds: Array.isArray(ch.articleIds) ? ch.articleIds.slice(0, 5) : [],
               }))
             : [],
           categoryPopular: Array.isArray(categoryPopular)
             ? categoryPopular.map((ch) => ({
                 categoryId: ch.categoryId,
-                articleIds: Array.isArray(ch.articleIds) ? ch.articleIds.slice(0, 3) : [],
+                articleIds: Array.isArray(ch.articleIds) ? ch.articleIds.slice(0, 4) : [],
               }))
             : [],
           highlightedEventId: highlightedEventId || null,
+          popularPostsLimit: clampedPopularLimit,
         },
       },
       { upsert: true, new: true }

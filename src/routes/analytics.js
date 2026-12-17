@@ -350,7 +350,7 @@ async function computeFilteredAnalytics(queryParams) {
   const endDt = parseDateBound(rawEnd, true);
 
   const [categories, articles, polls, events, markers, users] = await Promise.all([
-    Category.find().sort({ order: 1, createdAt: 1 }).lean(),
+    Category.find({ isSystem: { $ne: true }, slug: { $ne: 'home' } }).sort({ order: 1, createdAt: 1 }).lean(),
     Article.find()
       .select('_id title slug categoryId pollId status views tags createdAt')
       .sort({ createdAt: -1 })

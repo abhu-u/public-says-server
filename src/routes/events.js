@@ -293,6 +293,9 @@ router.get('/by-slug/:slug', optionalAuth, async (req, res, next) => {
 
       const resultsVisible = computeResultsVisible(p, false);
       const chartsVisible = computeChartsVisible(p, totalVotes, false);
+      const revealMode = p.correctAnswerConfig?.revealMode || 'none';
+      const isPredictionPoll =
+        revealMode !== 'none' || Boolean(p.correctAnswerConfig?.correctOptionId);
 
       const options = (p.options || []).map((opt) => {
         const count = optMap.get(String(opt._id)) || 0;
@@ -312,6 +315,7 @@ router.get('/by-slug/:slug', optionalAuth, async (req, res, next) => {
       return {
         ...p,
         options,
+        isPredictionPoll,
         totalVotes: chartsVisible ? totalVotes : null,
         resultsVisible,
         resultsHidden: !resultsVisible,

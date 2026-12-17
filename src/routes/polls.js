@@ -140,7 +140,7 @@ function buildPollPayload(body) {
         votingSettings.minVotesToShowCharts !== ''
           ? Math.max(0, parseInt(votingSettings.minVotesToShowCharts, 10) || 0)
           : null,
-      showInsightsToViewers: Boolean(votingSettings.showInsightsToViewers),
+      showInsightsToViewers: !votingSettings.chartsDisabled,
     },
     correctAnswerConfig: {
       correctOptionId: resolvedCorrectId,
@@ -333,6 +333,8 @@ async function buildSinglePollResponse(poll, { isAdmin = false, user = null, vot
 
   // Determine if correct answer should be revealed to public caller
   const mode = poll.correctAnswerConfig?.revealMode || 'none';
+  const hasCorrectAnswer =
+    mode !== 'none' || Boolean(poll.correctAnswerConfig?.correctOptionId);
   const revealAt = poll.correctAnswerConfig?.revealAt ? new Date(poll.correctAnswerConfig.revealAt) : null;
   const isAnswerRevealed =
     isAdmin ||
@@ -353,6 +355,7 @@ async function buildSinglePollResponse(poll, { isAdmin = false, user = null, vot
     ...poll,
     options: optionsOut,
     correctAnswerConfig,
+    isPredictionPoll: hasCorrectAnswer,
     linkedArticles,
     linkedEvents,
     linkedEvent: linkedEvents[0] || null,
@@ -637,12 +640,12 @@ router.get('/:id/analytics', optionalAuth, optionalAdminAuth, async (req, res, n
     const resultsVisible = computeResultsVisible(poll, isAdmin);
     const chartsVisible = computeChartsVisible(poll, totalVotes, isAdmin);
 
-    if (!isAdmin && (!resultsVisible || !chartsVisible || !poll.votingSettings?.showInsightsToViewers)) {
+    if (!isAdmin && (!resultsVisible || !chartsVisible)) {
       return res.json({
         hidden: true,
         resultsVisible,
         chartsVisible,
-        insightsDisabled: !poll.votingSettings?.showInsightsToViewers,
+        insightsDisabled: Boolean(poll.votingSettings?.chartsDisabled),
         chartsDisabled: Boolean(poll.votingSettings?.chartsDisabled),
         minVotesToShowCharts: poll.votingSettings?.minVotesToShowCharts || null,
         resultsVisibility: getResultsVisibilityMode(poll),

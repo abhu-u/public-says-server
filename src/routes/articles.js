@@ -181,6 +181,10 @@ router.post('/', requireAdmin, async (req, res, next) => {
       content = '',
       featuredImage = '',
       featuredImageFit = 'contain',
+      featuredImagePosition = '50% 50%',
+      heroImage = '',
+      heroImageFit = 'cover',
+      heroImagePosition = '50% 50%',
       galleryImages = [],
       youtubeUrl = '',
       categoryId,
@@ -223,6 +227,12 @@ router.post('/', requireAdmin, async (req, res, next) => {
       featuredImageFit: ['contain', 'fill', 'cover'].includes(featuredImageFit)
         ? featuredImageFit
         : 'contain',
+      featuredImagePosition: String(featuredImagePosition || '50% 50%').trim() || '50% 50%',
+      heroImage: String(heroImage || '').trim(),
+      heroImageFit: ['contain', 'fill', 'cover'].includes(heroImageFit)
+        ? heroImageFit
+        : 'cover',
+      heroImagePosition: String(heroImagePosition || '50% 50%').trim() || '50% 50%',
       galleryImages: Array.isArray(galleryImages)
         ? galleryImages.map((u) => String(u || '').trim()).filter(Boolean)
         : [],
@@ -259,6 +269,10 @@ router.put('/:id', requireAdmin, async (req, res, next) => {
       content,
       featuredImage,
       featuredImageFit,
+      featuredImagePosition,
+      heroImage,
+      heroImageFit,
+      heroImagePosition,
       galleryImages,
       youtubeUrl,
       categoryId,
@@ -283,6 +297,16 @@ router.put('/:id', requireAdmin, async (req, res, next) => {
     if (featuredImage !== undefined) article.featuredImage = String(featuredImage || '').trim();
     if (featuredImageFit !== undefined && ['contain', 'fill', 'cover'].includes(featuredImageFit)) {
       article.featuredImageFit = featuredImageFit;
+    }
+    if (featuredImagePosition !== undefined) {
+      article.featuredImagePosition = String(featuredImagePosition || '50% 50%').trim() || '50% 50%';
+    }
+    if (heroImage !== undefined) article.heroImage = String(heroImage || '').trim();
+    if (heroImageFit !== undefined && ['contain', 'fill', 'cover'].includes(heroImageFit)) {
+      article.heroImageFit = heroImageFit;
+    }
+    if (heroImagePosition !== undefined) {
+      article.heroImagePosition = String(heroImagePosition || '50% 50%').trim() || '50% 50%';
     }
     if (galleryImages !== undefined) {
       article.galleryImages = Array.isArray(galleryImages)

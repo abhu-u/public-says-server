@@ -178,6 +178,7 @@ router.get('/articles/:articleId/comments', optionalAuth, async (req, res, next)
         articleId: req.params.articleId,
         moderationStatus: 'active',
       })
+        .populate('userId', 'username name')
         .sort({ createdAt: -1 })
         .lean(),
     ]);
@@ -186,7 +187,9 @@ router.get('/articles/:articleId/comments', optionalAuth, async (req, res, next)
     let optionTextMap = new Map();
 
     if (article?.pollId) {
-      const userIds = comments.map((c) => c.userId).filter(Boolean);
+      const userIds = comments
+        .map((c) => (c.userId && typeof c.userId === 'object' ? c.userId._id : c.userId))
+        .filter(Boolean);
       const [poll, currentVotes] = await Promise.all([
         Poll.findById(article.pollId).select('options').lean(),
         userIds.length > 0
@@ -200,20 +203,23 @@ router.get('/articles/:articleId/comments', optionalAuth, async (req, res, next)
     }
 
     const sanitized = comments.map((c) => {
+      const commentUserObj = c.userId && typeof c.userId === 'object' ? c.userId : null;
+      const commentUserIdStr = commentUserObj ? String(commentUserObj._id) : c.userId ? String(c.userId) : '';
       let currentVotedOptionText = null;
-      if (c.userId && currentVoteMap.has(String(c.userId))) {
-        const curVote = currentVoteMap.get(String(c.userId));
+      if (commentUserIdStr && currentVoteMap.has(commentUserIdStr)) {
+        const curVote = currentVoteMap.get(commentUserIdStr);
         if (String(curVote.optionId) !== String(c.votedOptionIdAtPost || '')) {
           currentVotedOptionText = optionTextMap.get(String(curVote.optionId)) || null;
         }
       }
       const isOwnComment = Boolean(
-        req.user?._id && c.userId && String(c.userId) === String(req.user._id)
+        req.user?._id && commentUserIdStr && commentUserIdStr === String(req.user._id)
       );
+      const resolvedAuthorName = commentUserObj?.username || c.authorName || commentUserObj?.name || 'Reader';
       const { userId: _uid, ...rest } = c;
       return {
         ...rest,
-        authorName: c.isAnonymous ? 'Anonymous' : c.authorName,
+        authorName: c.isAnonymous ? 'Anonymous' : resolvedAuthorName,
         currentVotedOptionText,
         isOwnComment,
       };
@@ -261,7 +267,7 @@ router.post('/articles/:articleId/comments', requireAuth, async (req, res, next)
     const comment = await Comment.create({
       articleId: article._id,
       userId: req.user._id,
-      authorName: req.user.name || 'Reader',
+      authorName: req.user.username || req.user.name || 'Reader',
       isAnonymous: Boolean(isAnonymous),
       votedOptionIdAtPost,
       votedOptionTextAtPost,

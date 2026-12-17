@@ -34,6 +34,25 @@ const articleSchema = new mongoose.Schema(
       enum: ['contain', 'fill', 'cover'],
       default: 'contain',
     },
+    featuredImagePosition: {
+      type: String,
+      trim: true,
+      default: '50% 50%',
+    },
+    heroImage: {
+      type: String,
+      default: '',
+    },
+    heroImageFit: {
+      type: String,
+      enum: ['contain', 'fill', 'cover'],
+      default: 'cover',
+    },
+    heroImagePosition: {
+      type: String,
+      trim: true,
+      default: '50% 50%',
+    },
     galleryImages: {
       type: [String],
       default: [],

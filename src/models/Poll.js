@@ -43,7 +43,7 @@ const pollSchema = new mongoose.Schema(
       resultsVisibleAt: { type: Date, default: null },
       allowEditVote: { type: Boolean, default: false },
       closesAt: { type: Date, default: null },
-      chartsDisabled: { type: Boolean, default: false },
+      chartsDisabled: { type: Boolean, default: true },
       // null / 0 → show charts immediately; N → hide until N votes reached
       minVotesToShowCharts: { type: Number, default: null, min: 0 },
       showInsightsToViewers: { type: Boolean, default: false },

@@ -30,6 +30,10 @@ const categorySchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+    isSystem: {
+      type: Boolean,
+      default: false,
+    },
   },
   { timestamps: true }
 );

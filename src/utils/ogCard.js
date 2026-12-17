@@ -120,11 +120,11 @@ function buildCardShell({ badgeText, bodySvg, footerText, ctaText = 'Cast Your V
 }
 
 export function renderPollOgPng(poll, shareLabel = 'publicsays.com') {
-  const totalVotes = poll.totalVotes ?? 0;
-  const showNumbers = !poll.chartsHidden && !poll.resultsHidden;
-  const badgeText = showNumbers
-    ? `${totalVotes.toLocaleString()} ${totalVotes === 1 ? 'vote' : 'votes'} · Live Poll`
-    : 'Live Community Poll';
+  const isPrediction =
+    Boolean(poll.isPredictionPoll) ||
+    (poll.correctAnswerConfig?.revealMode && poll.correctAnswerConfig.revealMode !== 'none') ||
+    Boolean(poll.correctAnswerConfig?.correctOptionId);
+  const badgeText = isPrediction ? 'Prediction Poll' : 'Live Community Poll';
 
   const qLines = wrapChars(poll.question || 'Community Poll', 56, 2);
   let y = 166;
@@ -137,7 +137,6 @@ export function renderPollOgPng(poll, shareLabel = 'publicsays.com') {
     .join('\n  ');
 
   const options = (poll.options || []).slice(0, 4);
-  const maxVotes = Math.max(0, ...options.map((o) => o.votes || 0));
   const startY = qLines.length > 1 ? y + 10 : y + 20;
   const availableH = 516 - startY;
   const rowGap = 12;
@@ -149,28 +148,11 @@ export function renderPollOgPng(poll, shareLabel = 'publicsays.com') {
   const optionsSvg = options
     .map((opt, idx) => {
       const rowY = startY + idx * (rowH + rowGap);
-      const votes = opt.votes || 0;
-      const pct = totalVotes > 0 ? Math.round((votes / totalVotes) * 100) : 0;
-      const isLeader = showNumbers && totalVotes > 0 && votes === maxVotes;
-      const fill = isLeader ? '#FFF7F2' : '#F7F8FC';
-      const stroke = isLeader ? '#FF8533' : '#E4E8F2';
-      const strokeWidth = isLeader ? 2 : 1.5;
       const label = escapeXml(String(opt.text || '').slice(0, 54));
-      const labelY = showNumbers ? rowY + 28 : rowY + rowH / 2 + 7;
+      const labelY = rowY + rowH / 2 + 7;
 
-      let barSvg = '';
-      if (showNumbers) {
-        const trackY = rowY + rowH - 22;
-        const fillColor = POLL_OPTION_COLORS[idx % POLL_OPTION_COLORS.length];
-        const fillW = pct > 0 ? Math.max(14, Math.round((984 * pct) / 100)) : 0;
-        barSvg = `
-    <text x="1092" y="${rowY + 28}" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="700" fill="${isLeader ? '#D94400' : '#001A4D'}">${pct}%</text>
-    <rect x="108" y="${trackY}" width="984" height="10" rx="5" fill="#E4E8F2"/>
-    ${fillW > 0 ? `<rect x="108" y="${trackY}" width="${fillW}" height="10" rx="5" fill="${fillColor}"/>` : ''}`;
-      }
-
-      return `<rect x="84" y="${rowY}" width="1032" height="${rowH}" rx="14" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}"/>
-  <text x="108" y="${labelY}" font-family="Segoe UI, Arial, sans-serif" font-size="19" font-weight="${isLeader ? '700' : '600'}" fill="#001A4D">${label}</text>${barSvg}`;
+      return `<rect x="84" y="${rowY}" width="1032" height="${rowH}" rx="14" fill="#F7F8FC" stroke="#E4E8F2" stroke-width="1.5"/>
+  <text x="108" y="${labelY}" font-family="Segoe UI, Arial, sans-serif" font-size="19" font-weight="600" fill="#001A4D">${label}</text>`;
     })
     .join('\n  ');
 

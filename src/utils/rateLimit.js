@@ -32,3 +32,14 @@ export const uploadLimiter = rateLimit({
     error: 'Too many uploads. Please wait a few minutes and try again.',
   },
 });
+
+export const contactLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 15,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: (req) => req.method !== 'POST',
+  message: {
+    error: 'Too many contact submissions. Please try again in a few minutes.',
+  },
+});

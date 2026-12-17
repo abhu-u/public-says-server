@@ -11,8 +11,12 @@ const userSchema = new mongoose.Schema(
     username: {
       type: String,
       trim: true,
-      default: '',
       maxlength: 50,
+      set: (v) => {
+        const s = typeof v === 'string' ? v.trim() : '';
+        return s || undefined;
+      },
+      index: { unique: true, sparse: true },
     },
     phone: {
       type: String,
@@ -93,14 +97,6 @@ const userSchema = new mongoose.Schema(
       default: '',
       index: true,
     },
-    // Captured from IP at signup for admin analytics. Hidden from consumer responses.
-    city: {
-      type: String,
-      trim: true,
-      default: '',
-      select: false,
-      index: true,
-    },
     consentGiven: {
       type: Boolean,
       default: false,
@@ -140,14 +136,6 @@ const userSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
-
-function hideAnalyticsCity(_doc, ret) {
-  delete ret.city;
-  return ret;
-}
-
-userSchema.set('toJSON', { transform: hideAnalyticsCity });
-userSchema.set('toObject', { transform: hideAnalyticsCity });
 
 export default mongoose.model('User', userSchema);
 

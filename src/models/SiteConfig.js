@@ -29,6 +29,17 @@ const siteConfigSchema = new mongoose.Schema(
       min: 1,
       max: 5,
     },
+    categoryHeroCount: {
+      type: Number,
+      default: 5,
+      min: 1,
+      max: 5,
+    },
+    categoryHeroCounts: {
+      type: Map,
+      of: Number,
+      default: {},
+    },
     heroArticleIds: {
       type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Article' }],
       default: [],
@@ -49,6 +60,12 @@ const siteConfigSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Event',
       default: null,
+    },
+    popularPostsLimit: {
+      type: Number,
+      default: 10,
+      min: 3,
+      max: 25,
     },
   },
   { timestamps: true }

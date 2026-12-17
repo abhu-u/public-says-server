@@ -62,6 +62,8 @@ export async function enrichArticlesWithPollStats(articles, userId = null) {
     const chartsVisible = computeChartsVisible(art.pollId, totalVotes, false);
     const userVoteOptionId = userVoteMap.get(pid) || null;
     const revealMode = art.pollId.correctAnswerConfig?.revealMode || 'none';
+    const isPredictionPoll =
+      revealMode !== 'none' || Boolean(art.pollId.correctAnswerConfig?.correctOptionId);
     const revealAt = art.pollId.correctAnswerConfig?.revealAt
       ? new Date(art.pollId.correctAnswerConfig.revealAt)
       : null;
@@ -91,6 +93,7 @@ export async function enrichArticlesWithPollStats(articles, userId = null) {
         ...art.pollId,
         options: optionsWithStats,
         correctAnswerConfig,
+        isPredictionPoll,
         isAnswerRevealed,
         totalVotes: chartsVisible ? totalVotes : null,
         resultsVisible,

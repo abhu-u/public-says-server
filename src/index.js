@@ -20,6 +20,7 @@ import siteConfigRouter from './routes/siteConfig.js';
 import ogRouter from './routes/og.js';
 import shareRouter from './routes/share.js';
 import analyticsRouter from './routes/analytics.js';
+import contactRouter from './routes/contact.js';
 import {
   buildShareHtml,
   getBaseUrl,
@@ -90,6 +91,7 @@ app.use('/api/site-config', siteConfigRouter);
 app.use('/api/og', ogRouter);
 app.use('/api/share', shareRouter);
 app.use('/api/analytics', analyticsRouter);
+app.use('/api/contact', contactRouter);
 
 // Serve SPA & inject dynamic Open Graph / Twitter Card meta tags for shared links
 const clientDistDir = process.env.CLIENT_DIST_PATH

@@ -49,6 +49,14 @@ async function seed() {
   // 2. Categories
   const categories = await Category.insertMany([
     {
+      name: 'Home',
+      slug: 'home',
+      description: 'Main homepage navigation link',
+      order: -1,
+      isActive: true,
+      isSystem: true,
+    },
+    {
       name: 'News',
       slug: 'news',
       description: 'Breaking headlines, civic updates, and national briefings.',
