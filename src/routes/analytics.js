@@ -1542,4 +1542,110 @@ router.get('/event/:id', requireAdmin, async (req, res, next) => {
   }
 });
 
+// GET /api/analytics/users - User-level directory with vote/switch/comment counts
+router.get('/users', requireAdmin, async (req, res, next) => {
+  try {
+    const q = String(req.query.q || '').trim().toLowerCase();
+    const users = await User.find({ role: 'user' })
+      .select(
+        'name username email phone authProvider age ageGroup gender country location city isActive isVerified streakCount badges createdAt lastVotedAt'
+      )
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const [voteAgg, switchAgg, commentAgg] = await Promise.all([
+      Vote.aggregate([{ $group: { _id: '$userId', count: { $sum: 1 } } }]),
+      VoteEvent.aggregate([
+        { $match: { isChange: true } },
+        { $group: { _id: '$userId', count: { $sum: 1 } } },
+      ]),
+      Comment.aggregate([
+        { $match: { moderationStatus: { $ne: 'permanently_deleted' } } },
+        { $group: { _id: '$userId', count: { $sum: 1 } } },
+      ]),
+    ]);
+
+    const voteMap = new Map(voteAgg.map((v) => [String(v._id), v.count]));
+    const switchMap = new Map(switchAgg.map((s) => [String(s._id), s.count]));
+    const commentMap = new Map(commentAgg.map((c) => [String(c._id), c.count]));
+
+    let items = users.map((u) => {
+      const uid = String(u._id);
+      return {
+        ...u,
+        votesCount: voteMap.get(uid) || 0,
+        voteChangesCount: switchMap.get(uid) || 0,
+        commentsCount: commentMap.get(uid) || 0,
+      };
+    });
+
+    if (q) {
+      items = items.filter((u) =>
+        [u.name, u.username, u.email, u.phone, u.location, u.city, u.country]
+          .filter(Boolean)
+          .some((val) => String(val).toLowerCase().includes(q))
+      );
+    }
+
+    res.json({ total: items.length, items });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/analytics/users/:id - Full user profile with polls voted, vote history & comments
+router.get('/users/:id', requireAdmin, async (req, res, next) => {
+  try {
+    if (!isValidId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid user ID' });
+    }
+    const user = await User.findById(req.params.id)
+      .select('-passwordHash -resetToken -resetTokenExpires')
+      .populate('followedCategories', 'name slug')
+      .lean();
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+
+    const [votes, voteHistory, comments] = await Promise.all([
+      Vote.find({ userId: user._id })
+        .populate('pollId', 'question status options createdAt')
+        .sort({ createdAt: -1 })
+        .lean(),
+      VoteEvent.find({ userId: user._id })
+        .populate('pollId', 'question status')
+        .sort({ createdAt: -1 })
+        .limit(100)
+        .lean(),
+      Comment.find({ userId: user._id, moderationStatus: { $ne: 'permanently_deleted' } })
+        .populate('articleId', 'title slug')
+        .sort({ createdAt: -1 })
+        .limit(50)
+        .lean(),
+    ]);
+
+    const currentVotes = votes.map((v) => {
+      const opt = (v.pollId?.options || []).find((o) => String(o._id) === String(v.optionId));
+      return {
+        _id: v._id,
+        pollId: v.pollId?._id || null,
+        pollQuestion: v.pollId?.question || 'Deleted poll',
+        pollStatus: v.pollId?.status || '',
+        optionText: opt?.text || 'Selected option',
+        location: v.location || '',
+        createdAt: v.createdAt,
+      };
+    });
+
+    res.json({
+      user,
+      currentVotes,
+      voteHistory,
+      comments,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 export default router;
