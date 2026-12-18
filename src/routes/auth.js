@@ -592,8 +592,7 @@ router.get('/me', requireAuth, async (req, res, next) => {
       Vote.find({ userId: req.user._id }).lean(),
       Comment.countDocuments({ userId: req.user._id, moderationStatus: { $ne: 'permanently_deleted' } }),
       Event.find()
-        .select('name customTitle description heroImage eventDate slug markerId')
-        .populate('markerId', 'name slug color description')
+        .select('name customTitle description heroImage eventDate slug')
         .sort({ eventDate: 1 })
         .limit(30)
         .lean(),

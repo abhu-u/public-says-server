@@ -10,6 +10,7 @@ import EventMarker from '../models/EventMarker.js';
 import Comment from '../models/Comment.js';
 import User from '../models/User.js';
 import ViewEvent from '../models/ViewEvent.js';
+import AbuseReport from '../models/AbuseReport.js';
 import { requireAdmin } from '../utils/adminAuth.js';
 
 const router = express.Router();
@@ -1553,7 +1554,7 @@ router.get('/users', requireAdmin, async (req, res, next) => {
       .sort({ createdAt: -1 })
       .lean();
 
-    const [voteAgg, switchAgg, commentAgg] = await Promise.all([
+    const [voteAgg, switchAgg, commentAgg, viewAgg] = await Promise.all([
       Vote.aggregate([{ $group: { _id: '$userId', count: { $sum: 1 } } }]),
       VoteEvent.aggregate([
         { $match: { isChange: true } },
@@ -1563,11 +1564,16 @@ router.get('/users', requireAdmin, async (req, res, next) => {
         { $match: { moderationStatus: { $ne: 'permanently_deleted' } } },
         { $group: { _id: '$userId', count: { $sum: 1 } } },
       ]),
+      ViewEvent.aggregate([
+        { $match: { userId: { $ne: null } } },
+        { $group: { _id: '$userId', count: { $sum: 1 } } },
+      ]),
     ]);
 
     const voteMap = new Map(voteAgg.map((v) => [String(v._id), v.count]));
     const switchMap = new Map(switchAgg.map((s) => [String(s._id), s.count]));
     const commentMap = new Map(commentAgg.map((c) => [String(c._id), c.count]));
+    const viewMap = new Map(viewAgg.map((v) => [String(v._id), v.count]));
 
     let items = users.map((u) => {
       const uid = String(u._id);
@@ -1576,6 +1582,7 @@ router.get('/users', requireAdmin, async (req, res, next) => {
         votesCount: voteMap.get(uid) || 0,
         voteChangesCount: switchMap.get(uid) || 0,
         commentsCount: commentMap.get(uid) || 0,
+        viewsCount: viewMap.get(uid) || 0,
       };
     });
 
@@ -1593,7 +1600,7 @@ router.get('/users', requireAdmin, async (req, res, next) => {
   }
 });
 
-// GET /api/analytics/users/:id - Full user profile with polls voted, vote history & comments
+// GET /api/analytics/users/:id - Full user profile with polls voted, vote history, comments, views & reports
 router.get('/users/:id', requireAdmin, async (req, res, next) => {
   try {
     if (!isValidId(req.params.id)) {
@@ -1607,13 +1614,13 @@ router.get('/users/:id', requireAdmin, async (req, res, next) => {
       return res.status(404).json({ error: 'User not found' });
     }
 
-    const [votes, voteHistory, comments] = await Promise.all([
+    const [votes, voteHistoryRaw, comments, viewsRaw, reports, totalViewsCount] = await Promise.all([
       Vote.find({ userId: user._id })
         .populate('pollId', 'question status options createdAt')
         .sort({ createdAt: -1 })
         .lean(),
       VoteEvent.find({ userId: user._id })
-        .populate('pollId', 'question status')
+        .populate('pollId', 'question status options')
         .sort({ createdAt: -1 })
         .limit(100)
         .lean(),
@@ -1622,6 +1629,17 @@ router.get('/users/:id', requireAdmin, async (req, res, next) => {
         .sort({ createdAt: -1 })
         .limit(50)
         .lean(),
+      ViewEvent.find({ userId: user._id })
+        .populate('categoryId', 'name slug')
+        .sort({ createdAt: -1 })
+        .limit(100)
+        .lean(),
+      AbuseReport.find({ reportedBy: user._id })
+        .populate('articleId', 'title slug')
+        .sort({ createdAt: -1 })
+        .limit(50)
+        .lean(),
+      ViewEvent.countDocuments({ userId: user._id }),
     ]);
 
     const currentVotes = votes.map((v) => {
@@ -1637,11 +1655,89 @@ router.get('/users/:id', requireAdmin, async (req, res, next) => {
       };
     });
 
+    const voteHistory = voteHistoryRaw.map((ev) => {
+      const opts = ev.pollId?.options || [];
+      const opt = opts.find((o) => String(o._id) === String(ev.optionId));
+      const prevOpt = ev.previousOptionId
+        ? opts.find((o) => String(o._id) === String(ev.previousOptionId))
+        : null;
+      return {
+        _id: ev._id,
+        pollId: ev.pollId?._id || null,
+        pollQuestion: ev.pollId?.question || 'Deleted poll',
+        pollStatus: ev.pollId?.status || '',
+        optionText: opt?.text || 'Selected option',
+        previousOptionText: prevOpt?.text || '',
+        isChange: Boolean(ev.isChange),
+        changeReason: ev.changeReason || '',
+        location: ev.location || '',
+        createdAt: ev.createdAt,
+      };
+    });
+
+    // Resolve entity titles/slugs for viewed articles, polls, and events
+    const articleIds = [];
+    const pollIds = [];
+    const eventIds = [];
+    for (const vw of viewsRaw) {
+      if (!vw.entityId) continue;
+      if (vw.entityType === 'article') articleIds.push(vw.entityId);
+      else if (vw.entityType === 'poll') pollIds.push(vw.entityId);
+      else if (vw.entityType === 'event') eventIds.push(vw.entityId);
+    }
+
+    const [viewedArticles, viewedPolls, viewedEvents] = await Promise.all([
+      articleIds.length ? Article.find({ _id: { $in: articleIds } }).select('title slug').lean() : [],
+      pollIds.length ? Poll.find({ _id: { $in: pollIds } }).select('question status').lean() : [],
+      eventIds.length ? Event.find({ _id: { $in: eventIds } }).select('title slug').lean() : [],
+    ]);
+
+    const articleMap = new Map(viewedArticles.map((a) => [String(a._id), a]));
+    const pollMap = new Map(viewedPolls.map((p) => [String(p._id), p]));
+    const eventMap = new Map(viewedEvents.map((e) => [String(e._id), e]));
+
+    const views = viewsRaw.map((vw) => {
+      const eid = String(vw.entityId);
+      let entityTitle = 'Deleted item';
+      let entitySlug = '';
+      if (vw.entityType === 'article') {
+        const a = articleMap.get(eid);
+        entityTitle = a?.title || 'Deleted article';
+        entitySlug = a?.slug || '';
+      } else if (vw.entityType === 'poll') {
+        const p = pollMap.get(eid);
+        entityTitle = p?.question || 'Deleted poll';
+      } else if (vw.entityType === 'event') {
+        const e = eventMap.get(eid);
+        entityTitle = e?.title || 'Deleted event';
+        entitySlug = e?.slug || '';
+      }
+      return {
+        _id: vw._id,
+        entityType: vw.entityType,
+        entityId: vw.entityId,
+        entityTitle,
+        entitySlug,
+        categoryName: vw.categoryId?.name || '',
+        location: vw.location || '',
+        createdAt: vw.createdAt,
+      };
+    });
+
     res.json({
       user,
+      summary: {
+        votesCount: currentVotes.length,
+        voteChangesCount: voteHistory.filter((h) => h.isChange).length,
+        commentsCount: comments.length,
+        viewsCount: totalViewsCount,
+        reportsCount: reports.length,
+      },
       currentVotes,
       voteHistory,
       comments,
+      views,
+      reports,
     });
   } catch (err) {
     next(err);
