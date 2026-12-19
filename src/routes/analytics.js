@@ -581,9 +581,13 @@ async function computeFilteredAnalytics(queryParams) {
 
     if (candidateDates.length > 0) {
       const earliest = new Date(Math.min(...candidateDates));
-      const maxSpanMs = 89 * 24 * 60 * 60 * 1000;
-      const clamped = new Date(rangeEnd.getTime() - maxSpanMs);
-      rangeStart = earliest > clamped ? earliest : clamped;
+      if (queryParams.includeAllDates === 'true') {
+        rangeStart = earliest;
+      } else {
+        const maxSpanMs = 89 * 24 * 60 * 60 * 1000;
+        const clamped = new Date(rangeEnd.getTime() - maxSpanMs);
+        rangeStart = earliest > clamped ? earliest : clamped;
+      }
     } else {
       rangeStart = new Date(rangeEnd.getTime() - 29 * 24 * 60 * 60 * 1000);
     }
@@ -907,8 +911,8 @@ router.get('/overview', requireAdmin, async (req, res, next) => {
       })
       .sort((a, b) => b.totalVotes + b.totalViews - (a.totalVotes + a.totalViews));
 
-    // Popular Articles, Polls & Events (based on active filters)
-    const popularArticles = scopedArticles
+    // Recency-sorted full lists & top-12 Popular Articles, Polls & Events (based on active filters)
+    const allScopedArticles = scopedArticles
       .map((a) => {
         const aid = String(a._id);
         const pid = a.pollId ? String(a.pollId) : null;
@@ -930,6 +934,9 @@ router.get('/overview', requireAdmin, async (req, res, next) => {
           createdAt: a.createdAt,
         };
       })
+      .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+
+    const popularArticles = [...allScopedArticles]
       .sort((a, b) => b.views - a.views || b.pollVotes - a.pollVotes)
       .slice(0, 12);
 
@@ -945,7 +952,7 @@ router.get('/overview', requireAdmin, async (req, res, next) => {
       m.set(oid, (m.get(oid) || 0) + 1);
     }
 
-    const popularPolls = scopedPolls
+    const allScopedPolls = scopedPolls
       .map((p) => {
         const pid = String(p._id);
         const linkedArts = articlesByPoll.get(pid) || [];
@@ -954,14 +961,22 @@ router.get('/overview', requireAdmin, async (req, res, next) => {
           .filter(Boolean);
         const optMap = voteCountsByPollOpt.get(pid) || new Map();
         const totalCurrentVotes = [...optMap.values()].reduce((s, c) => s + c, 0);
-        let topOpt = null;
-        for (const opt of p.options || []) {
+        const optionsBreakdown = (p.options || []).map((opt) => {
           const cnt = optMap.get(String(opt._id)) || 0;
-          if (!topOpt || cnt > topOpt.count) {
+          return {
+            _id: String(opt._id),
+            text: opt.text,
+            votes: cnt,
+            pct: totalCurrentVotes > 0 ? Math.round((cnt / totalCurrentVotes) * 100) : 0,
+          };
+        });
+        let topOpt = null;
+        for (const ob of optionsBreakdown) {
+          if (!topOpt || ob.votes > topOpt.count) {
             topOpt = {
-              text: opt.text,
-              count: cnt,
-              pct: totalCurrentVotes > 0 ? Math.round((cnt / totalCurrentVotes) * 100) : 0,
+              text: ob.text,
+              count: ob.votes,
+              pct: ob.pct,
             };
           }
         }
@@ -976,6 +991,7 @@ router.get('/overview', requireAdmin, async (req, res, next) => {
           views,
           cumulativeViews: p.views || 0,
           votes,
+          currentVotes: totalCurrentVotes,
           newVotes: newVotesByPoll.get(pid) || 0,
           switches: switchesByPoll.get(pid) || 0,
           uniqueVoters: votersByPoll.get(pid)?.size || 0,
@@ -983,13 +999,17 @@ router.get('/overview', requireAdmin, async (req, res, next) => {
           linkedArticlesCount: linkedArts.length,
           linkedArticleSlug: linkedArts[0]?.slug || null,
           topOption: topOpt,
+          optionsBreakdown,
           createdAt: p.createdAt,
         };
       })
+      .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+
+    const popularPolls = [...allScopedPolls]
       .sort((a, b) => b.votes - a.votes || b.views - a.views)
       .slice(0, 12);
 
-    const popularEvents = scopedEvents
+    const allScopedEvents = scopedEvents
       .map((ev) => {
         const eid = String(ev._id);
         const evPollIds = [...(pollsByEvent.get(eid) || [])];
@@ -1010,6 +1030,7 @@ router.get('/overview', requireAdmin, async (req, res, next) => {
           slug: ev.slug,
           eventDate: ev.eventDate,
           endDate: ev.endDate,
+          createdAt: ev.createdAt || ev.eventDate,
           isUpcoming: new Date(ev.endDate || ev.eventDate) >= now,
           categories: (ev.categoryIds || [])
             .map((cid) => categoryMap.get(String(cid))?.name)
@@ -1021,6 +1042,12 @@ router.get('/overview', requireAdmin, async (req, res, next) => {
           linkedPollVotes,
         };
       })
+      .sort(
+        (a, b) =>
+          new Date(b.createdAt || b.eventDate || 0) - new Date(a.createdAt || a.eventDate || 0)
+      );
+
+    const popularEvents = [...allScopedEvents]
       .sort((a, b) => b.views + b.linkedPollVotes - (a.views + a.linkedPollVotes))
       .slice(0, 12);
 
@@ -1128,6 +1155,9 @@ router.get('/overview', requireAdmin, async (req, res, next) => {
         polls: popularPolls,
         events: popularEvents,
       },
+      articlesList: allScopedArticles,
+      pollsList: allScopedPolls,
+      eventsList: allScopedEvents,
       filterOptions: {
         categories: categories.map((c) => ({ _id: String(c._id), name: c.name, slug: c.slug })),
         articles: articles.map((a) => ({
@@ -1547,7 +1577,7 @@ router.get('/event/:id', requireAdmin, async (req, res, next) => {
 router.get('/users', requireAdmin, async (req, res, next) => {
   try {
     const q = String(req.query.q || '').trim().toLowerCase();
-    const users = await User.find({ role: 'user' })
+    const users = await User.find()
       .select(
         'name username email phone authProvider age ageGroup gender country location city isActive isVerified streakCount badges createdAt lastVotedAt'
       )
@@ -1689,7 +1719,9 @@ router.get('/users/:id', requireAdmin, async (req, res, next) => {
     const [viewedArticles, viewedPolls, viewedEvents] = await Promise.all([
       articleIds.length ? Article.find({ _id: { $in: articleIds } }).select('title slug').lean() : [],
       pollIds.length ? Poll.find({ _id: { $in: pollIds } }).select('question status').lean() : [],
-      eventIds.length ? Event.find({ _id: { $in: eventIds } }).select('title slug').lean() : [],
+      eventIds.length
+        ? Event.find({ _id: { $in: eventIds } }).select('name customTitle slug').lean()
+        : [],
     ]);
 
     const articleMap = new Map(viewedArticles.map((a) => [String(a._id), a]));
@@ -1709,7 +1741,7 @@ router.get('/users/:id', requireAdmin, async (req, res, next) => {
         entityTitle = p?.question || 'Deleted poll';
       } else if (vw.entityType === 'event') {
         const e = eventMap.get(eid);
-        entityTitle = e?.title || 'Deleted event';
+        entityTitle = e?.customTitle || e?.name || 'Deleted event';
         entitySlug = e?.slug || '';
       }
       return {

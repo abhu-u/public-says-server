@@ -52,6 +52,10 @@ const siteConfigSchema = new mongoose.Schema(
       type: [categoryHighlightSchema],
       default: [],
     },
+    categoryPageHeroes: {
+      type: [categoryHighlightSchema],
+      default: undefined,
+    },
     categoryPopular: {
       type: [categoryHighlightSchema],
       default: [],

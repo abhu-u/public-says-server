@@ -249,7 +249,10 @@ router.post('/articles/:articleId/comments', requireAuth, async (req, res, next)
     if (article.pollId) {
       const [poll, vote] = await Promise.all([
         Poll.findById(article.pollId).select('options').lean(),
-        Vote.findOne({ pollId: article.pollId, voterKey: `user_${req.user._id}` }).lean(),
+        Vote.findOne({
+          pollId: article.pollId,
+          $or: [{ userId: req.user._id }, { voterKey: `user_${req.user._id}` }],
+        }).lean(),
       ]);
       if (vote && poll?.options) {
         const opt = poll.options.find((o) => String(o._id) === String(vote.optionId));

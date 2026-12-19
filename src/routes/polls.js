@@ -60,7 +60,7 @@ async function syncPollEvents(pollId, newEventIds = []) {
   ]);
 }
 
-function buildPollPayload(body) {
+function buildPollPayload(body, existingOptions = []) {
   const {
     question,
     options = [],
@@ -71,15 +71,29 @@ function buildPollPayload(body) {
     eventIds = [],
   } = body;
 
+  const existingById = new Map();
+  const existingByText = new Map();
+  for (const prevOpt of existingOptions || []) {
+    if (!prevOpt?._id) continue;
+    existingById.set(String(prevOpt._id), prevOpt._id);
+    const norm = String(prevOpt.text || '').trim().toLowerCase();
+    if (norm && !existingByText.has(norm)) existingByText.set(norm, prevOpt._id);
+  }
+
   const cleanOptions = options
     .map((opt) => {
       const text = typeof opt === 'string' ? opt : opt?.text;
       if (!text || !String(text).trim()) return null;
-      const _id =
-        typeof opt === 'object' && opt?._id && mongoose.isValidObjectId(opt._id)
-          ? new mongoose.Types.ObjectId(opt._id)
-          : new mongoose.Types.ObjectId();
-      return { _id, text: String(text).trim() };
+      const trimmed = String(text).trim();
+      let _id = null;
+      if (typeof opt === 'object' && opt?._id && mongoose.isValidObjectId(opt._id)) {
+        _id = new mongoose.Types.ObjectId(opt._id);
+      } else if (existingByText.has(trimmed.toLowerCase())) {
+        _id = new mongoose.Types.ObjectId(existingByText.get(trimmed.toLowerCase()));
+      } else {
+        _id = new mongoose.Types.ObjectId();
+      }
+      return { _id, text: trimmed };
     })
     .filter(Boolean);
 
@@ -285,6 +299,14 @@ router.get('/', async (req, res, next) => {
 
 async function buildSinglePollResponse(poll, { isAdmin = false, user = null, voterKey = null } = {}) {
   const effectiveKey = user ? `user_${user._id}` : voterKey;
+  const userVoteQuery = user
+    ? {
+        pollId: poll._id,
+        $or: [{ userId: user._id }, { voterKey: `user_${user._id}` }],
+      }
+    : effectiveKey
+    ? { pollId: poll._id, voterKey: effectiveKey }
+    : null;
 
   const [linkedArticles, optionVotes, userVote, myVoteHistory] = await Promise.all([
     Article.find({ pollId: poll._id }).select('_id title status categoryId slug').lean(),
@@ -292,9 +314,7 @@ async function buildSinglePollResponse(poll, { isAdmin = false, user = null, vot
       { $match: { pollId: poll._id } },
       { $group: { _id: '$optionId', count: { $sum: 1 } } },
     ]),
-    effectiveKey
-      ? Vote.findOne({ pollId: poll._id, voterKey: effectiveKey }).lean()
-      : Promise.resolve(null),
+    userVoteQuery ? Vote.findOne(userVoteQuery).lean() : Promise.resolve(null),
     user
       ? VoteEvent.find({ pollId: poll._id, userId: user._id }).sort({ createdAt: -1 }).lean()
       : Promise.resolve([]),
@@ -1081,6 +1101,7 @@ router.get('/:id/analytics', optionalAuth, optionalAdminAuth, async (req, res, n
 // GET /api/polls/:id - Get single poll with linked articles & option vote breakdown
 router.get('/:id', optionalAuth, optionalAdminAuth, async (req, res, next) => {
   try {
+    res.set('Cache-Control', 'no-store');
     const poll = await Poll.findById(req.params.id)
       .populate('eventIds', 'name slug eventDate categoryIds')
       .populate('eventId', 'name slug eventDate categoryIds')
@@ -1146,12 +1167,17 @@ router.post('/:id/vote', requireAuth, async (req, res, next) => {
     }
 
     const voterKey = `user_${req.user._id}`;
-    const existing = await Vote.findOne({ pollId: poll._id, voterKey });
+    const existing = await Vote.findOne({
+      pollId: poll._id,
+      $or: [{ voterKey }, { userId: req.user._id }],
+    });
     if (existing) {
       if (!poll.votingSettings?.allowEditVote) {
         return res.status(409).json({ error: 'You have already voted on this poll' });
       }
       existing.optionId = matchedOption._id;
+      existing.userId = req.user._id;
+      existing.voterKey = voterKey;
       existing.location = req.user.location || '';
       await existing.save();
     } else {
@@ -1205,7 +1231,7 @@ router.post('/:id/vote', requireAuth, async (req, res, next) => {
 // POST /api/polls - Create poll
 router.post('/', requireAdmin, async (req, res, next) => {
   try {
-    const payload = buildPollPayload(req.body);
+    const payload = buildPollPayload(req.body, existing.options || []);
     const validationError = validatePollPayload(payload);
     if (validationError) {
       return res.status(400).json({ error: validationError });
@@ -1265,7 +1291,7 @@ router.put('/:id', requireAdmin, async (req, res, next) => {
       return res.status(404).json({ error: 'Poll not found' });
     }
 
-    const payload = buildPollPayload(req.body);
+    const payload = buildPollPayload(req.body, existing.options || []);
     const validationError = validatePollPayload(payload);
     if (validationError) {
       return res.status(400).json({ error: validationError });

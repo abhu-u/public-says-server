@@ -71,16 +71,19 @@ router.get('/', async (req, res, next) => {
       });
     }
 
-    if (upcoming === 'true') {
+    if (upcoming === 'true' || upcoming === 'false') {
       const startOfToday = new Date(now);
       startOfToday.setHours(0, 0, 0, 0);
-      conditions.push({
-        $or: [
-          { endDate: { $gte: now } },
-          { eventDate: { $gte: now } },
-          { endDate: null, hasTime: false, eventDate: { $gte: startOfToday } },
-        ],
-      });
+      const upcomingClauses = [
+        { endDate: { $gte: now } },
+        { eventDate: { $gte: now } },
+        { endDate: null, hasTime: false, eventDate: { $gte: startOfToday } },
+      ];
+      if (upcoming === 'true') {
+        conditions.push({ $or: upcomingClauses });
+      } else {
+        conditions.push({ $nor: upcomingClauses });
+      }
     }
 
     if (search && search.trim()) {
@@ -114,7 +117,7 @@ router.get('/', async (req, res, next) => {
     const total = await Event.countDocuments(filter);
 
     let events;
-    if (sort === 'upcoming' && upcoming !== 'true') {
+    if (sort === 'upcoming' && upcoming !== 'true' && upcoming !== 'false') {
       const rawAll = await Event.find(filter).select('_id eventDate endDate').lean();
       const nowMs = now.getTime();
       const upcomingItems = [];
@@ -143,7 +146,9 @@ router.get('/', async (req, res, next) => {
       events = pageIds.map((id) => byId.get(String(id))).filter(Boolean);
     } else {
       const sortObj =
-        sort === 'latest' ? { createdAt: -1, eventDate: -1 } : { eventDate: 1, createdAt: -1 };
+        sort === 'latest' || upcoming === 'false'
+          ? { eventDate: -1, createdAt: -1 }
+          : { eventDate: 1, createdAt: -1 };
 
       let query = Event.find(filter)
         .populate('categoryIds', 'name slug')
@@ -207,6 +212,7 @@ router.get('/', async (req, res, next) => {
 // GET /api/events/by-slug/:slug - User-facing Event Details Page with full poll cards & categories
 router.get('/by-slug/:slug', optionalAuth, async (req, res, next) => {
   try {
+    res.set('Cache-Control', 'no-store');
     const ev = await Event.findOne({ slug: req.params.slug })
       .populate('categoryIds', 'name slug')
       .populate('pollIds', 'question status options votingSettings correctAnswerConfig')
@@ -258,7 +264,10 @@ router.get('/by-slug/:slug', optionalAuth, async (req, res, next) => {
         ])
         : Promise.resolve([]),
       req.user && pollIds.length > 0
-        ? Vote.find({ pollId: { $in: pollIds }, voterKey: `user_${req.user._id}` }).lean()
+        ? Vote.find({
+            pollId: { $in: pollIds },
+            $or: [{ userId: req.user._id }, { voterKey: `user_${req.user._id}` }],
+          }).lean()
         : Promise.resolve([]),
     ]);
 

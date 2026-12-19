@@ -33,6 +33,7 @@ router.get('/homepage', optionalAuth, optionalAdminAuth, async (req, res, next) 
       ...(config.heroArticleIds || []),
       ...(config.rhsArticleIds || []),
       ...(config.categoryHighlights || []).flatMap((ch) => ch.articleIds || []),
+      ...(config.categoryPageHeroes || []).flatMap((ch) => ch.articleIds || []),
       ...(config.categoryPopular || []).flatMap((ch) => ch.articleIds || []),
     ].filter(Boolean);
 
@@ -72,6 +73,16 @@ router.get('/homepage', optionalAuth, optionalAdminAuth, async (req, res, next) 
         .map((id) => (id ? articleMap.get(String(id)) || null : null)),
     }));
 
+    const hasSavedPageHeroes = Array.isArray(config.categoryPageHeroes);
+    const categoryPageHeroes = hasSavedPageHeroes
+      ? config.categoryPageHeroes.map((ch) => ({
+          categoryId: ch.categoryId,
+          articles: (ch.articleIds || [])
+            .slice(0, 5)
+            .map((id) => (id ? articleMap.get(String(id)) || null : null)),
+        }))
+      : categoryHighlights;
+
     const categoryPopular = (config.categoryPopular || []).map((ch) => ({
       categoryId: ch.categoryId,
       articles: (ch.articleIds || [])
@@ -98,6 +109,7 @@ router.get('/homepage', optionalAuth, optionalAdminAuth, async (req, res, next) 
       heroArticleIds: (config.heroArticleIds || []).filter(Boolean).map(String),
       rhsArticleIds: (config.rhsArticleIds || []).map((id) => (id ? String(id) : null)),
       categoryHighlights,
+      categoryPageHeroes,
       categoryPopular,
       heroArticles,
       rhsArticles,
@@ -120,6 +132,7 @@ router.put('/homepage', requireAdmin, async (req, res, next) => {
       heroArticleIds = [],
       rhsArticleIds = [],
       categoryHighlights = [],
+      categoryPageHeroes = null,
       categoryPopular = [],
       highlightedEventId = null,
       popularPostsLimit = 10,
@@ -154,6 +167,14 @@ router.put('/homepage', requireAdmin, async (req, res, next) => {
                 articleIds: Array.isArray(ch.articleIds) ? ch.articleIds.slice(0, 5) : [],
               }))
             : [],
+          ...(Array.isArray(categoryPageHeroes)
+            ? {
+                categoryPageHeroes: categoryPageHeroes.map((ch) => ({
+                  categoryId: ch.categoryId,
+                  articleIds: Array.isArray(ch.articleIds) ? ch.articleIds.slice(0, 5) : [],
+                })),
+              }
+            : {}),
           categoryPopular: Array.isArray(categoryPopular)
             ? categoryPopular.map((ch) => ({
                 categoryId: ch.categoryId,

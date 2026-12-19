@@ -71,6 +71,16 @@ function deriveAgeGroup(age, fallback = '') {
   return '55+';
 }
 
+function validateSignupProfileFields({ name, age, gender, country, location, city }) {
+  if (!name || !String(name).trim()) return 'Full name is required';
+  if (parseAge(age) === null) return 'Please enter a valid age between 13 and 120';
+  if (!gender || !String(gender).trim()) return 'Gender is required';
+  if (!country || !String(country).trim()) return 'Country is required';
+  if (!location || !String(location).trim()) return 'State is required';
+  if (!city || !String(city).trim()) return 'City is required';
+  return null;
+}
+
 // POST /api/auth/request-otp
 router.post('/request-otp', (req, res) => {
   const phone = normalizePhone(req.body?.phone);
@@ -356,6 +366,10 @@ router.post('/send-email-otp', async (req, res, next) => {
     if (!password || String(password).length < 6) {
       return res.status(400).json({ error: 'Password must be at least 6 characters' });
     }
+    const profileError = validateSignupProfileFields({ name, age, gender, country, location, city });
+    if (profileError) {
+      return res.status(400).json({ error: profileError });
+    }
     const existing = await User.findOne({ email });
     if (existing) {
       return res.status(409).json({ error: 'An account with this email already exists' });
@@ -464,6 +478,10 @@ router.post('/register', async (req, res, next) => {
     }
     if (!password || String(password).length < 6) {
       return res.status(400).json({ error: 'Password must be at least 6 characters' });
+    }
+    const profileError = validateSignupProfileFields({ name, age, gender, country, location, city });
+    if (profileError) {
+      return res.status(400).json({ error: profileError });
     }
     const existing = await User.findOne({ email });
     if (existing) {

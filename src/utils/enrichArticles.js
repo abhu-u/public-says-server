@@ -31,7 +31,10 @@ export async function enrichArticlesWithPollStats(articles, userId = null) {
         ])
       : Promise.resolve([]),
     userId && pollIds.length > 0
-      ? Vote.find({ pollId: { $in: pollIds }, userId })
+      ? Vote.find({
+          pollId: { $in: pollIds },
+          $or: [{ userId }, { voterKey: `user_${userId}` }],
+        })
           .select('pollId optionId')
           .lean()
       : Promise.resolve([]),

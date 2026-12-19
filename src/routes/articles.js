@@ -37,6 +37,7 @@ router.get('/tags', async (req, res, next) => {
 // GET /api/articles - List articles with search, filters, sorting & optional pagination
 router.get('/', optionalAuth, async (req, res, next) => {
   try {
+    res.set('Cache-Control', 'no-store');
     const { search, categoryId, categorySlug, tag, status, hasPoll, sort, excludeIds } = req.query;
     const filter = {};
 
@@ -110,6 +111,7 @@ router.get('/', optionalAuth, async (req, res, next) => {
 // GET /api/articles/by-slug/:slug - Get single published/public article by slug + increment views + suggested by tags
 router.get('/by-slug/:slug', optionalAuth, async (req, res, next) => {
   try {
+    res.set('Cache-Control', 'no-store');
     const article = await Article.findOneAndUpdate(
       { slug: req.params.slug },
       { $inc: { views: 1 } },
