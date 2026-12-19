@@ -296,8 +296,8 @@ router.post('/articles/:articleId/comments', requireAuth, async (req, res, next)
   }
 });
 
-// POST /api/moderation/report - Report abuse on an article or comment
-router.post('/report', optionalAuth, async (req, res, next) => {
+// POST /api/moderation/report - Report abuse on an article or comment (requires sign-in)
+router.post('/report', requireAuth, async (req, res, next) => {
   try {
     const { targetType, targetId, articleId = null, reason } = req.body || {};
     if (!['article', 'comment'].includes(targetType) || !targetId) {

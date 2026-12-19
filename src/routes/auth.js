@@ -360,6 +360,9 @@ router.post('/send-email-otp', async (req, res, next) => {
     } = req.body || {};
 
     const email = String(rawEmail || '').trim().toLowerCase();
+    if (!String(username || '').trim()) {
+      return res.status(400).json({ error: 'Username is required' });
+    }
     if (!email || !email.includes('@')) {
       return res.status(400).json({ error: 'Valid email address is required' });
     }
@@ -473,6 +476,9 @@ router.post('/register', async (req, res, next) => {
       consentGiven = true,
     } = req.body || {};
     const email = String(rawEmail || '').trim().toLowerCase();
+    if (!String(username || '').trim()) {
+      return res.status(400).json({ error: 'Username is required' });
+    }
     if (!email || !email.includes('@')) {
       return res.status(400).json({ error: 'Valid email address is required' });
     }
