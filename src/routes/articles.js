@@ -182,7 +182,7 @@ router.post('/', requireAdmin, async (req, res, next) => {
       excerpt = '',
       content = '',
       featuredImage = '',
-      featuredImageFit = 'contain',
+      featuredImageFit = 'cover',
       featuredImagePosition = '50% 50%',
       heroImage = '',
       heroImageFit = 'cover',
@@ -228,7 +228,7 @@ router.post('/', requireAdmin, async (req, res, next) => {
       featuredImage: String(featuredImage || '').trim(),
       featuredImageFit: ['contain', 'fill', 'cover'].includes(featuredImageFit)
         ? featuredImageFit
-        : 'contain',
+        : 'cover',
       featuredImagePosition: String(featuredImagePosition || '50% 50%').trim() || '50% 50%',
       heroImage: String(heroImage || '').trim(),
       heroImageFit: ['contain', 'fill', 'cover'].includes(heroImageFit)

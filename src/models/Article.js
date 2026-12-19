@@ -32,7 +32,7 @@ const articleSchema = new mongoose.Schema(
     featuredImageFit: {
       type: String,
       enum: ['contain', 'fill', 'cover'],
-      default: 'contain',
+      default: 'cover',
     },
     featuredImagePosition: {
       type: String,

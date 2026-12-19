@@ -329,7 +329,7 @@ router.post('/report', optionalAuth, async (req, res, next) => {
 router.get('/reports', requireAdmin, async (_req, res, next) => {
   try {
     const reports = await AbuseReport.find()
-      .populate('articleId', 'title slug')
+      .populate('articleId', 'title slug status')
       .populate('reportedBy', 'name phone email')
       .sort({ createdAt: -1 })
       .limit(100)
@@ -359,23 +359,55 @@ router.get('/reports', requireAdmin, async (_req, res, next) => {
   }
 });
 
-// PATCH /api/moderation/reports/:id - Update abuse report status
+// PATCH /api/moderation/reports/:id - Take straightforward moderation action ('remove' | 'keep')
 router.patch('/reports/:id', requireAdmin, async (req, res, next) => {
   try {
-    const { status } = req.body || {};
-    if (!['pending', 'reviewed', 'dismissed'].includes(status)) {
-      return res.status(400).json({ error: 'Invalid status' });
+    const { action, status } = req.body || {};
+    let resolvedStatus = status;
+    if (action === 'remove') resolvedStatus = 'reviewed';
+    else if (action === 'keep') resolvedStatus = 'dismissed';
+
+    if (!['pending', 'reviewed', 'dismissed'].includes(resolvedStatus)) {
+      return res.status(400).json({ error: 'Invalid report action' });
     }
-    const updated = await AbuseReport.findByIdAndUpdate(
-      req.params.id,
-      { status },
-      { new: true }
-    )
-      .populate('articleId', 'title slug')
+
+    const report = await AbuseReport.findById(req.params.id);
+    if (!report) return res.status(404).json({ error: 'Report not found' });
+
+    if (resolvedStatus === 'reviewed') {
+      if (report.targetType === 'comment' && report.targetId) {
+        await Comment.updateOne(
+          { _id: report.targetId, moderationStatus: { $ne: 'permanently_deleted' } },
+          {
+            $set: {
+              moderationStatus: 'admin_removed',
+              moderationType: 'manual',
+              moderatedAt: new Date(),
+              moderatedBy: req.admin?.name || 'Admin',
+            },
+          }
+        );
+      } else if (report.targetType === 'article' && report.targetId) {
+        await Article.updateOne({ _id: report.targetId }, { $set: { status: 'Draft' } });
+      }
+    }
+
+    report.status = resolvedStatus;
+    await report.save();
+
+    const updated = await AbuseReport.findById(report._id)
+      .populate('articleId', 'title slug status')
       .populate('reportedBy', 'name phone email')
       .lean();
-    if (!updated) return res.status(404).json({ error: 'Report not found' });
-    res.json(updated);
+
+    const targetComment =
+      updated.targetType === 'comment' && updated.targetId
+        ? await Comment.findById(updated.targetId)
+            .select('_id content authorName moderationStatus')
+            .lean()
+        : null;
+
+    res.json({ ...updated, targetComment });
   } catch (err) {
     next(err);
   }
