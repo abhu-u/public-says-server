@@ -8,7 +8,7 @@ import Comment from '../models/Comment.js';
 import { generateUniqueSlug } from '../utils/slugify.js';
 import { parsePagination, paginatedResponse } from '../utils/paginate.js';
 import { optionalAuth } from '../utils/auth.js';
-import { requireAdmin } from '../utils/adminAuth.js';
+import { optionalAdminAuth, requireAdmin } from '../utils/adminAuth.js';
 import { enrichArticlesWithPollStats } from '../utils/enrichArticles.js';
 import { recordViewEvent } from '../utils/trackView.js';
 
@@ -108,15 +108,11 @@ router.get('/', optionalAuth, async (req, res, next) => {
   }
 });
 
-// GET /api/articles/by-slug/:slug - Get single published/public article by slug + increment views + suggested by tags
-router.get('/by-slug/:slug', optionalAuth, async (req, res, next) => {
+// GET /api/articles/by-slug/:slug - Get single published article (or Draft/Scheduled for admins only)
+router.get('/by-slug/:slug', optionalAuth, optionalAdminAuth, async (req, res, next) => {
   try {
     res.set('Cache-Control', 'no-store');
-    const article = await Article.findOneAndUpdate(
-      { slug: req.params.slug },
-      { $inc: { views: 1 } },
-      { new: true }
-    )
+    const article = await Article.findOne({ slug: req.params.slug })
       .populate('categoryId', 'name slug')
       .populate('pollId', 'question status options votingSettings correctAnswerConfig')
       .lean();
@@ -125,13 +121,24 @@ router.get('/by-slug/:slug', optionalAuth, async (req, res, next) => {
       return res.status(404).json({ error: 'Article not found' });
     }
 
-    if (req.query.noTrack !== 'true') {
-      recordViewEvent({
-        entityType: 'article',
-        entityId: article._id,
-        categoryId: article.categoryId?._id || article.categoryId || null,
-        user: req.user || null,
-      });
+    const isAdminViewer = Boolean(
+      req.admin && ['admin', 'super_admin'].includes(req.admin.role)
+    );
+    if (article.status !== 'Published' && !isAdminViewer) {
+      return res.status(404).json({ error: 'Article not found' });
+    }
+
+    if (article.status === 'Published') {
+      await Article.updateOne({ _id: article._id }, { $inc: { views: 1 } });
+      article.views = (article.views || 0) + 1;
+      if (req.query.noTrack !== 'true') {
+        recordViewEvent({
+          entityType: 'article',
+          entityId: article._id,
+          categoryId: article.categoryId?._id || article.categoryId || null,
+          user: req.user || null,
+        });
+      }
     }
 
     const [suggestedArticles, pollArticleCount] = await Promise.all([
@@ -199,13 +206,15 @@ router.post('/', requireAdmin, async (req, res, next) => {
     if (!title || !title.trim()) {
       return res.status(400).json({ error: 'Article title is required' });
     }
-    if (!categoryId) {
+    if (status !== 'Draft' && !categoryId) {
       return res.status(400).json({ error: 'Category is required' });
     }
 
-    const categoryExists = await Category.exists({ _id: categoryId });
-    if (!categoryExists) {
-      return res.status(400).json({ error: 'Selected category does not exist' });
+    if (categoryId) {
+      const categoryExists = await Category.exists({ _id: categoryId });
+      if (!categoryExists) {
+        return res.status(400).json({ error: 'Selected category does not exist' });
+      }
     }
 
     if (pollId) {
@@ -239,7 +248,7 @@ router.post('/', requireAdmin, async (req, res, next) => {
         ? galleryImages.map((u) => String(u || '').trim()).filter(Boolean)
         : [],
       youtubeUrl: String(youtubeUrl || '').trim(),
-      categoryId,
+      categoryId: categoryId || null,
       tags: normalizedTags,
       status,
       scheduledAt: status === 'Scheduled' && scheduledAt ? new Date(scheduledAt) : null,

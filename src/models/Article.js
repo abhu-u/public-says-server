@@ -65,7 +65,13 @@ const articleSchema = new mongoose.Schema(
     categoryId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Category',
-      required: [true, 'Category is required'],
+      required: [
+        function () {
+          return this.status !== 'Draft';
+        },
+        'Category is required',
+      ],
+      default: null,
       index: true,
     },
     tags: {

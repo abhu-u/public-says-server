@@ -172,7 +172,9 @@ function buildPollPayload(body, existingOptions = []) {
 
 function validatePollPayload(payload) {
   if (!payload.question) return 'Poll question is required';
-  if (payload.options.length < 2) return 'At least 2 non-empty options are required';
+  if (payload.status !== 'Draft' && payload.options.length < 2) {
+    return 'At least 2 non-empty options are required';
+  }
   if (
     payload.votingSettings.resultsVisibility === 'scheduled' &&
     !payload.votingSettings.resultsVisibleAt

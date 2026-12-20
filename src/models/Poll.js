@@ -23,7 +23,10 @@ const pollSchema = new mongoose.Schema(
     options: {
       type: [pollOptionSchema],
       validate: {
-        validator: (arr) => Array.isArray(arr) && arr.length >= 2,
+        validator: function (arr) {
+          if (this.status === 'Draft') return Array.isArray(arr);
+          return Array.isArray(arr) && arr.length >= 2;
+        },
         message: 'A poll must have at least 2 options',
       },
     },
