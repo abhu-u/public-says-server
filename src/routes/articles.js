@@ -128,17 +128,15 @@ router.get('/by-slug/:slug', optionalAuth, optionalAdminAuth, async (req, res, n
       return res.status(404).json({ error: 'Article not found' });
     }
 
-    if (article.status === 'Published') {
+    if (article.status === 'Published' && !isAdminViewer && req.query.noTrack !== 'true') {
       await Article.updateOne({ _id: article._id }, { $inc: { views: 1 } });
       article.views = (article.views || 0) + 1;
-      if (req.query.noTrack !== 'true') {
-        recordViewEvent({
-          entityType: 'article',
-          entityId: article._id,
-          categoryId: article.categoryId?._id || article.categoryId || null,
-          user: req.user || null,
-        });
-      }
+      recordViewEvent({
+        entityType: 'article',
+        entityId: article._id,
+        categoryId: article.categoryId?._id || article.categoryId || null,
+        user: req.user || null,
+      });
     }
 
     const [suggestedArticles, pollArticleCount] = await Promise.all([
