@@ -195,6 +195,7 @@ router.post('/', requireAdmin, async (req, res, next) => {
       heroImageFit = 'cover',
       heroImagePosition = '50% 50%',
       galleryImages = [],
+      shareImage = '',
       youtubeUrl = '',
       categoryId,
       tags = [],
@@ -247,6 +248,7 @@ router.post('/', requireAdmin, async (req, res, next) => {
       galleryImages: Array.isArray(galleryImages)
         ? galleryImages.map((u) => String(u || '').trim()).filter(Boolean)
         : [],
+      shareImage: String(shareImage || '').trim(),
       youtubeUrl: String(youtubeUrl || '').trim(),
       categoryId: categoryId || null,
       tags: normalizedTags,
@@ -285,6 +287,7 @@ router.put('/:id', requireAdmin, async (req, res, next) => {
       heroImageFit,
       heroImagePosition,
       galleryImages,
+      shareImage,
       youtubeUrl,
       categoryId,
       tags,
@@ -323,6 +326,9 @@ router.put('/:id', requireAdmin, async (req, res, next) => {
       article.galleryImages = Array.isArray(galleryImages)
         ? galleryImages.map((u) => String(u || '').trim()).filter(Boolean)
         : [];
+    }
+    if (shareImage !== undefined) {
+      article.shareImage = String(shareImage || '').trim();
     }
     if (youtubeUrl !== undefined) article.youtubeUrl = String(youtubeUrl || '').trim();
 

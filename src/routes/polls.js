@@ -1233,7 +1233,7 @@ router.post('/:id/vote', requireAuth, async (req, res, next) => {
 // POST /api/polls - Create poll
 router.post('/', requireAdmin, async (req, res, next) => {
   try {
-    const payload = buildPollPayload(req.body, existing.options || []);
+    const payload = buildPollPayload(req.body);
     const validationError = validatePollPayload(payload);
     if (validationError) {
       return res.status(400).json({ error: validationError });

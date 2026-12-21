@@ -57,6 +57,11 @@ const articleSchema = new mongoose.Schema(
       type: [String],
       default: [],
     },
+    shareImage: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     youtubeUrl: {
       type: String,
       trim: true,
