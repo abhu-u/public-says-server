@@ -88,6 +88,7 @@ router.get('/', optionalAuth, async (req, res, next) => {
     const total = await Article.countDocuments(filter);
 
     let query = Article.find(filter)
+      .select('-content')
       .populate('categoryId', 'name slug')
       .populate('pollId', 'question status options votingSettings correctAnswerConfig')
       .sort(sortObj);
@@ -128,7 +129,8 @@ router.get('/by-slug/:slug', optionalAuth, optionalAdminAuth, async (req, res, n
       return res.status(404).json({ error: 'Article not found' });
     }
 
-    if (article.status === 'Published' && !isAdminViewer && req.query.noTrack !== 'true') {
+    const isAdminPreview = req.query.admin === 'true' && isAdminViewer;
+    if (article.status === 'Published' && !isAdminPreview && req.query.noTrack !== 'true') {
       await Article.updateOne({ _id: article._id }, { $inc: { views: 1 } });
       article.views = (article.views || 0) + 1;
       recordViewEvent({

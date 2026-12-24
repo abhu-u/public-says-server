@@ -50,7 +50,7 @@ router.get('/', async (req, res, next) => {
     const pagination = parsePagination(req.query);
     const total = await Category.countDocuments(filter);
 
-    let query = Category.find(filter).sort({ order: 1, createdAt: 1 });
+    let query = Category.find(filter).sort({ isSystem: -1, order: 1, createdAt: 1 });
     if (pagination) {
       query = query.skip(pagination.skip).limit(pagination.limit);
     }
@@ -128,7 +128,12 @@ router.patch('/reorder', requireAdmin, async (req, res, next) => {
       return res.status(400).json({ error: 'orderedIds array is required' });
     }
 
-    const ops = orderedIds.map((id, index) => ({
+    const homeCat = await Category.findOne({ $or: [{ isSystem: true }, { slug: 'home' }] }).lean();
+    const homeIdStr = homeCat ? String(homeCat._id) : null;
+    const nonHomeIds = orderedIds.filter((id) => String(id) !== homeIdStr);
+    const finalIds = homeIdStr ? [homeIdStr, ...nonHomeIds] : orderedIds;
+
+    const ops = finalIds.map((id, index) => ({
       updateOne: {
         filter: { _id: id },
         update: { $set: { order: index } },
@@ -136,7 +141,7 @@ router.patch('/reorder', requireAdmin, async (req, res, next) => {
     }));
 
     await Category.bulkWrite(ops);
-    const updated = await Category.find().sort({ order: 1, createdAt: 1 }).lean();
+    const updated = await Category.find().sort({ isSystem: -1, order: 1, createdAt: 1 }).lean();
     res.json(updated);
   } catch (err) {
     next(err);
