@@ -11,6 +11,12 @@ import { optionalAuth } from '../utils/auth.js';
 import { optionalAdminAuth, requireAdmin } from '../utils/adminAuth.js';
 import { enrichArticlesWithPollStats } from '../utils/enrichArticles.js';
 import { recordViewEvent } from '../utils/trackView.js';
+import {
+  buildCacheKey,
+  getCachedResponse,
+  invalidatePublicCache,
+  setCachedResponse,
+} from '../utils/responseCache.js';
 
 const router = express.Router();
 
@@ -37,7 +43,16 @@ router.get('/tags', async (req, res, next) => {
 // GET /api/articles - List articles with search, filters, sorting & optional pagination
 router.get('/', optionalAuth, async (req, res, next) => {
   try {
-    res.set('Cache-Control', 'no-store');
+    const canCache = !req.user && !req.headers['x-admin-authorization'];
+    const cacheKey = canCache ? buildCacheKey('articles:', req.query) : null;
+    if (cacheKey) {
+      const hit = getCachedResponse(cacheKey);
+      if (hit) {
+        res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
+        return res.json(hit);
+      }
+    }
+    res.set('Cache-Control', canCache ? 'public, max-age=30, stale-while-revalidate=60' : 'no-store');
     const { search, categoryId, categorySlug, tag, status, hasPoll, sort, excludeIds } = req.query;
     const filter = {};
 
@@ -100,10 +115,11 @@ router.get('/', optionalAuth, async (req, res, next) => {
     const articles = await query.lean();
     const enriched = await enrichArticlesWithPollStats(articles, req.user?._id);
 
-    if (pagination) {
-      return res.json(paginatedResponse(enriched, total, pagination));
+    const payload = pagination ? paginatedResponse(enriched, total, pagination) : enriched;
+    if (cacheKey) {
+      setCachedResponse(cacheKey, payload, 60_000);
     }
-    res.json(enriched);
+    res.json(payload);
   } catch (err) {
     next(err);
   }
@@ -262,6 +278,9 @@ router.post('/', requireAdmin, async (req, res, next) => {
       .populate('pollId', 'question status options')
       .lean();
 
+    invalidatePublicCache('articles:');
+    invalidatePublicCache('site-config:');
+    invalidatePublicCache('categories:');
     res.status(201).json(populated);
   } catch (err) {
     next(err);
@@ -373,6 +392,9 @@ router.put('/:id', requireAdmin, async (req, res, next) => {
       .populate('pollId', 'question status options')
       .lean();
 
+    invalidatePublicCache('articles:');
+    invalidatePublicCache('site-config:');
+    invalidatePublicCache('categories:');
     res.json(populated);
   } catch (err) {
     next(err);
@@ -386,6 +408,9 @@ router.delete('/:id', requireAdmin, async (req, res, next) => {
     if (!article) {
       return res.status(404).json({ error: 'Article not found' });
     }
+    invalidatePublicCache('articles:');
+    invalidatePublicCache('site-config:');
+    invalidatePublicCache('categories:');
     res.json({ deleted: true, id: req.params.id });
   } catch (err) {
     next(err);

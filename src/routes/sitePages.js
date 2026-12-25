@@ -5,6 +5,11 @@ import {
   DEFAULT_SITE_PAGES_MAP,
 } from '../utils/defaultSitePages.js';
 import { optionalAdminAuth, requireAdmin } from '../utils/adminAuth.js';
+import {
+  getCachedResponse,
+  invalidatePublicCache,
+  setCachedResponse,
+} from '../utils/responseCache.js';
 
 const router = express.Router();
 
@@ -43,8 +48,16 @@ function mergeWithDefault(doc, def) {
 // GET /api/site-pages
 router.get('/', optionalAdminAuth, async (req, res, next) => {
   try {
-    res.set('Cache-Control', 'no-store');
     const isAdmin = req.query.admin === 'true' && Boolean(req.admin);
+    const cacheKey = !isAdmin ? 'site-pages:public' : null;
+    if (cacheKey) {
+      const hit = getCachedResponse(cacheKey);
+      if (hit) {
+        res.set('Cache-Control', 'public, max-age=120, stale-while-revalidate=300');
+        return res.json(hit);
+      }
+    }
+    res.set('Cache-Control', cacheKey ? 'public, max-age=120, stale-while-revalidate=300' : 'no-store');
     const docs = await SitePage.find().lean();
     const docMap = new Map(docs.map((d) => [d.slug, d]));
 
@@ -64,6 +77,9 @@ router.get('/', optionalAdminAuth, async (req, res, next) => {
       }
     }
 
+    if (cacheKey) {
+      setCachedResponse(cacheKey, result, 120_000);
+    }
     res.json(result);
   } catch (err) {
     next(err);
@@ -126,6 +142,7 @@ router.put('/:slug', requireAdmin, async (req, res, next) => {
       { upsert: true, new: true }
     ).lean();
 
+    invalidatePublicCache('site-pages:');
     res.json(mergeWithDefault(saved, def));
   } catch (err) {
     next(err);
@@ -141,6 +158,7 @@ router.post('/:slug/reset', requireAdmin, async (req, res, next) => {
       return res.status(404).json({ error: 'Default template not found for this page' });
     }
     await SitePage.deleteOne({ slug });
+    invalidatePublicCache('site-pages:');
     res.json(mergeWithDefault(null, def));
   } catch (err) {
     next(err);

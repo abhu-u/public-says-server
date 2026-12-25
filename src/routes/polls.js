@@ -17,6 +17,7 @@ import {
   getResultsVisibilityMode,
 } from '../utils/pollVisibility.js';
 import { recordViewEvent } from '../utils/trackView.js';
+import { invalidatePublicCache } from '../utils/responseCache.js';
 
 const router = express.Router();
 
@@ -1224,6 +1225,8 @@ router.post('/:id/vote', requireAuth, async (req, res, next) => {
       isAdmin: false,
       user: req.user,
     });
+    invalidatePublicCache('articles:');
+    invalidatePublicCache('site-config:');
     res.json(response);
   } catch (err) {
     next(err);
@@ -1320,6 +1323,9 @@ router.put('/:id', requireAdmin, async (req, res, next) => {
     ]);
     const totalVotes = await Vote.countDocuments({ pollId: existing._id });
 
+    invalidatePublicCache('articles:');
+    invalidatePublicCache('site-config:');
+    invalidatePublicCache('events:');
     res.json({
       ...existing.toObject(),
       linkedArticles,
@@ -1348,6 +1354,9 @@ router.delete('/:id', requireAdmin, async (req, res, next) => {
       poll.deleteOne(),
     ]);
 
+    invalidatePublicCache('articles:');
+    invalidatePublicCache('site-config:');
+    invalidatePublicCache('events:');
     res.json({ deleted: true, id: req.params.id });
   } catch (err) {
     next(err);

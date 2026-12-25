@@ -5,14 +5,28 @@ import Event from '../models/Event.js';
 import { optionalAuth } from '../utils/auth.js';
 import { optionalAdminAuth, requireAdmin } from '../utils/adminAuth.js';
 import { enrichArticlesWithPollStats } from '../utils/enrichArticles.js';
+import {
+  getCachedResponse,
+  invalidatePublicCache,
+  setCachedResponse,
+} from '../utils/responseCache.js';
 
 const router = express.Router();
 
 // GET /api/site-config/homepage
 router.get('/homepage', optionalAuth, optionalAdminAuth, async (req, res, next) => {
   try {
-    res.set('Cache-Control', 'no-store');
     const isAdmin = req.query.admin === 'true' && Boolean(req.admin);
+    const canCache = !req.user && !isAdmin && !req.headers['x-admin-authorization'];
+    const cacheKey = canCache ? 'site-config:homepage' : null;
+    if (cacheKey) {
+      const hit = getCachedResponse(cacheKey);
+      if (hit) {
+        res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
+        return res.json(hit);
+      }
+    }
+    res.set('Cache-Control', canCache ? 'public, max-age=30, stale-while-revalidate=60' : 'no-store');
     let config = await SiteConfig.findOne({ key: 'homepage' }).lean();
     if (!config) {
       config = {
@@ -102,7 +116,7 @@ router.get('/homepage', optionalAuth, optionalAdminAuth, async (req, res, next) 
       }
     }
 
-    res.json({
+    const payload = {
       heroCount: config.heroCount || 5,
       categoryHeroCount: config.categoryHeroCount || 5,
       categoryHeroCounts,
@@ -116,7 +130,11 @@ router.get('/homepage', optionalAuth, optionalAdminAuth, async (req, res, next) 
       highlightedEventId: config.highlightedEventId ? String(config.highlightedEventId) : null,
       highlightedEvent: highlightedEvent || null,
       popularPostsLimit: config.popularPostsLimit ?? 10,
-    });
+    };
+    if (cacheKey) {
+      setCachedResponse(cacheKey, payload, 60_000);
+    }
+    res.json(payload);
   } catch (err) {
     next(err);
   }
@@ -188,6 +206,7 @@ router.put('/homepage', requireAdmin, async (req, res, next) => {
       { upsert: true, new: true }
     ).lean();
 
+    invalidatePublicCache('site-config:');
     res.json(updated);
   } catch (err) {
     next(err);

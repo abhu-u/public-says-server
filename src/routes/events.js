@@ -11,6 +11,12 @@ import { optionalAuth } from '../utils/auth.js';
 import { requireAdmin } from '../utils/adminAuth.js';
 import { computeChartsVisible, computeResultsVisible } from '../utils/pollVisibility.js';
 import { recordViewEvent } from '../utils/trackView.js';
+import {
+  buildCacheKey,
+  getCachedResponse,
+  invalidatePublicCache,
+  setCachedResponse,
+} from '../utils/responseCache.js';
 
 const router = express.Router();
 
@@ -49,6 +55,16 @@ function normalizeEventPolls(ev) {
 // GET /api/events - List events with optional search, categoryId, pollId, hasPolls, upcoming & pagination
 router.get('/', async (req, res, next) => {
   try {
+    const canCache = !req.headers['x-admin-authorization'];
+    const cacheKey = canCache ? buildCacheKey('events:', req.query) : null;
+    if (cacheKey) {
+      const hit = getCachedResponse(cacheKey);
+      if (hit) {
+        res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
+        return res.json(hit);
+      }
+    }
+    res.set('Cache-Control', canCache ? 'public, max-age=30, stale-while-revalidate=60' : 'no-store');
     const { search, categoryId, pollId, hasPolls, upcoming, sort } = req.query;
     const conditions = [];
     const now = new Date();
@@ -200,10 +216,11 @@ router.get('/', async (req, res, next) => {
       };
     });
 
-    if (pagination) {
-      return res.json(paginatedResponse(normalized, total, pagination));
+    const payload = pagination ? paginatedResponse(normalized, total, pagination) : normalized;
+    if (cacheKey) {
+      setCachedResponse(cacheKey, payload, 60_000);
     }
-    res.json(normalized);
+    res.json(payload);
   } catch (err) {
     next(err);
   }
@@ -464,6 +481,8 @@ router.put('/:id', requireAdmin, async (req, res, next) => {
       .populate('pollId', 'question status')
       .lean();
 
+    invalidatePublicCache('events:');
+    invalidatePublicCache('site-config:');
     res.json({ ...populated, polls: normalizeEventPolls(populated) });
   } catch (err) {
     next(err);
@@ -478,6 +497,8 @@ router.delete('/:id', requireAdmin, async (req, res, next) => {
       return res.status(404).json({ error: 'Event not found' });
     }
     await Poll.updateMany({ eventId: event._id }, { $set: { eventId: null } });
+    invalidatePublicCache('events:');
+    invalidatePublicCache('site-config:');
     res.json({ deleted: true, id: req.params.id });
   } catch (err) {
     next(err);

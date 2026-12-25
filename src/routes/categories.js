@@ -4,6 +4,12 @@ import Article from '../models/Article.js';
 import { generateUniqueSlug } from '../utils/slugify.js';
 import { parsePagination, paginatedResponse } from '../utils/paginate.js';
 import { requireAdmin } from '../utils/adminAuth.js';
+import {
+  buildCacheKey,
+  getCachedResponse,
+  invalidatePublicCache,
+  setCachedResponse,
+} from '../utils/responseCache.js';
 
 const router = express.Router();
 
@@ -34,6 +40,15 @@ async function ensureHomeCategory() {
 // GET /api/categories - List all categories ordered by priority (optional pagination & search)
 router.get('/', async (req, res, next) => {
   try {
+    const canCache = !req.headers['x-admin-authorization'];
+    const cacheKey = canCache ? buildCacheKey('categories:', req.query) : null;
+    if (cacheKey) {
+      const hit = getCachedResponse(cacheKey);
+      if (hit) {
+        res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=120');
+        return res.json(hit);
+      }
+    }
     await ensureHomeCategory();
     const { search, activeOnly, excludeSystem } = req.query;
     const filter = {};
@@ -68,10 +83,12 @@ router.get('/', async (req, res, next) => {
       articleCount: countMap.get(String(cat._id)) || 0,
     }));
 
-    if (pagination) {
-      return res.json(paginatedResponse(result, total, pagination));
+    const payload = pagination ? paginatedResponse(result, total, pagination) : result;
+    if (cacheKey) {
+      res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=120');
+      setCachedResponse(cacheKey, payload, 60_000);
     }
-    res.json(result);
+    res.json(payload);
   } catch (err) {
     next(err);
   }
@@ -114,6 +131,8 @@ router.post('/', requireAdmin, async (req, res, next) => {
       isActive: Boolean(isActive),
     });
 
+    invalidatePublicCache('categories:');
+    invalidatePublicCache('site-config:');
     res.status(201).json({ ...category.toObject(), articleCount: 0 });
   } catch (err) {
     next(err);
@@ -142,6 +161,8 @@ router.patch('/reorder', requireAdmin, async (req, res, next) => {
 
     await Category.bulkWrite(ops);
     const updated = await Category.find().sort({ isSystem: -1, order: 1, createdAt: 1 }).lean();
+    invalidatePublicCache('categories:');
+    invalidatePublicCache('site-config:');
     res.json(updated);
   } catch (err) {
     next(err);
@@ -171,6 +192,8 @@ router.put('/:id', requireAdmin, async (req, res, next) => {
 
     await category.save();
     const articleCount = await Article.countDocuments({ categoryId: category._id });
+    invalidatePublicCache('categories:');
+    invalidatePublicCache('site-config:');
     res.json({ ...category.toObject(), articleCount });
   } catch (err) {
     next(err);
@@ -199,6 +222,8 @@ router.delete('/:id', requireAdmin, async (req, res, next) => {
     }
 
     await category.deleteOne();
+    invalidatePublicCache('categories:');
+    invalidatePublicCache('site-config:');
     res.json({ deleted: true, id: req.params.id });
   } catch (err) {
     next(err);
