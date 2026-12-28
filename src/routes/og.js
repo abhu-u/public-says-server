@@ -1,5 +1,6 @@
 import express from 'express';
 import mongoose from 'mongoose';
+import net from 'net';
 import Poll from '../models/Poll.js';
 import Article from '../models/Article.js';
 import Event from '../models/Event.js';
@@ -73,6 +74,87 @@ function sendPng(res, pngBuffer) {
   res.set('Cache-Control', 'public, max-age=300, s-maxage=300');
   return res.send(Buffer.from(pngBuffer));
 }
+
+function isPrivateHost(hostname) {
+  const host = String(hostname || '').toLowerCase().trim();
+  if (!host || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) {
+    return true;
+  }
+  const ipVersion = net.isIP(host);
+  if (ipVersion === 4) {
+    const parts = host.split('.').map(Number);
+    if (parts[0] === 10 || parts[0] === 127 || parts[0] === 0) return true;
+    if (parts[0] === 169 && parts[1] === 254) return true;
+    if (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) return true;
+    if (parts[0] === 192 && parts[1] === 168) return true;
+  }
+  if (ipVersion === 6) {
+    if (host === '::1' || host === '::' || host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80:')) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// GET /api/og/image?url=... - Same-origin CORS proxy for canvas share card generation
+router.get('/image', async (req, res) => {
+  try {
+    const rawUrl = String(req.query.url || '').trim();
+    if (!rawUrl) {
+      return res.status(400).json({ error: 'Missing url parameter' });
+    }
+    let parsed;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      return res.status(400).json({ error: 'Invalid URL' });
+    }
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return res.status(400).json({ error: 'Unsupported URL protocol' });
+    }
+    if (isPrivateHost(parsed.hostname)) {
+      return res.status(403).json({ error: 'Disallowed host' });
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    let upstream;
+    try {
+      upstream = await fetch(parsed.toString(), {
+        signal: controller.signal,
+        redirect: 'follow',
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (!upstream.ok) {
+      return res.status(502).json({ error: 'Failed to fetch image' });
+    }
+
+    const contentType = String(upstream.headers.get('content-type') || '').split(';')[0].trim();
+    if (!contentType.startsWith('image/')) {
+      return res.status(415).json({ error: 'URL did not return an image' });
+    }
+
+    const contentLength = Number(upstream.headers.get('content-length') || 0);
+    if (contentLength > 10 * 1024 * 1024) {
+      return res.status(413).json({ error: 'Image too large' });
+    }
+
+    const arrayBuffer = await upstream.arrayBuffer();
+    if (arrayBuffer.byteLength > 10 * 1024 * 1024) {
+      return res.status(413).json({ error: 'Image too large' });
+    }
+
+    res.set('Content-Type', contentType);
+    res.set('Cache-Control', 'public, max-age=86400, s-maxage=86400');
+    res.set('Access-Control-Allow-Origin', '*');
+    return res.send(Buffer.from(arrayBuffer));
+  } catch {
+    return res.status(502).json({ error: 'Unable to proxy image' });
+  }
+});
 
 // GET /api/og/poll/:id(.png)
 router.get(['/poll/:id.png', '/poll/:id'], async (req, res, next) => {

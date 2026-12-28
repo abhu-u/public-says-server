@@ -11,7 +11,7 @@ import {
   sendWelcomeEmail,
   sendPasswordResetEmail,
   sendVerificationEmail,
-  isSmtpConfigured,
+  isEmailConfigured,
 } from '../utils/mailer.js';
 import { lookupGeoFromRequest, placeFromRequest } from '../utils/geoip.js';
 import { basename } from 'path/win32';
@@ -407,11 +407,13 @@ router.post('/send-email-otp', async (req, res, next) => {
 
     await sendVerificationEmail({ to: email, name: displayName, code });
 
+    const emailConfigured = isEmailConfigured();
     res.json({
       sent: true,
       email,
-      smtpConfigured: isSmtpConfigured(),
-      ...(isSmtpConfigured() ? {} : { demoOtp: code }),
+      emailConfigured,
+      smtpConfigured: emailConfigured,
+      ...(emailConfigured ? {} : { demoOtp: code }),
     });
   } catch (err) {
     next(err);
